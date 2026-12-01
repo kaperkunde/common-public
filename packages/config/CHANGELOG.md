@@ -1,5 +1,11 @@
 # @kaperkunde/config
 
+## 0.2.0
+
+### Minor Changes
+
+- 97a558f: Add `kk-scaffold` with Dockerfile, hasura.Dockerfile, entrypoint and Coolify compose templates (name and ports parameterised), and a reusable `checks` workflow (`workflow_call`) in `.github/workflows/checks.yml`.
+
 ## 0.1.3
 
 ### Patch Changes

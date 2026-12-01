@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/jobs",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A job queue for Kaperkunde's apps: one pending row per scope, upsert enqueue, lease-based claim and heartbeat, reclaim of dead passes and a sweep, as a kk-hasura migration template plus a TypeScript runner.",
   "license": "MIT",
   "type": "module",
