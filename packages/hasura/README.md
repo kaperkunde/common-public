@@ -81,7 +81,7 @@ import { WithHasura } from "@kaperkunde/hasura/client"
 
 ## `kk-hasura`: packages that ship database objects
 
-A package such as `@kaperkunde/credits` or `@kaperkunde/jobs` ships SQL and
+A package such as `@kaperkunde/jobs` ships SQL and
 metadata as templates under its own `hasura/` directory; `kk-hasura` renders
 them into your app with your names.
 
@@ -108,9 +108,9 @@ The app's `kaperkunde.json`:
     "metadataDir": "hasura/metadata/databases/main"
   },
   "packages": {
-    "@kaperkunde/credits": {
+    "@kaperkunde/jobs": {
       "vars": {
-        "prefix": "credit_",
+        "prefix": "job_",
         "owner_table": "users",
         "owner_id_column": "id",
         "owner_id_type": "text",

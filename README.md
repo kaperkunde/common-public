@@ -22,7 +22,6 @@ Each has its own README. `@kaperkunde/config` is the first; the rest follow:
 | `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI           |
 | `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, test fakes |
 | `@kaperkunde/jobs`           | Job queue: one pending row per scope, leases, reclaim and sweep                            |
-| `@kaperkunde/credits`        | Usage credits: priced ledger, free pool, grants, Stripe purchases, own keys, SQL templates |
 | `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                         |
 | `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components        |
 
