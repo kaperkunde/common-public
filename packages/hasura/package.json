@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/hasura",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Hasura for Kaperkunde's apps: signed JWTs, the server and user clients, the GraphQL courier and schema index, hook helpers, and the kk-hasura CLI that renders packages' SQL and metadata templates into an app.",
   "license": "MIT",
   "type": "module",

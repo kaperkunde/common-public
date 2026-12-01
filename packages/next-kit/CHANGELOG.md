@@ -1,5 +1,11 @@
 # @kaperkunde/next-kit
 
+## 0.2.0
+
+### Minor Changes
+
+- 97a558f: Add `defineEnv(zodSchema)` (fail-fast, typed, never echoes values) and `healthRoute({ checks })`.
+
 ## 0.1.2
 
 ### Patch Changes
