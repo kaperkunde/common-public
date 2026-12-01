@@ -19,8 +19,12 @@ Each has its own README. `@kaperkunde/config` is the first; the rest follow:
 | `@kaperkunde/auth`           | The Better Auth MCP preset, OAuth discovery, route auth                                    |
 | `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                         |
 | `@kaperkunde/stripe`         | The checked Stripe webhook core                                                            |
+| `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI           |
+| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, test fakes |
+| `@kaperkunde/jobs`           | Job queue: one pending row per scope, leases, reclaim and sweep                            |
 | `@kaperkunde/credits`        | Usage credits: priced ledger, free pool, grants, Stripe purchases, own keys, SQL templates |
 | `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                         |
+| `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components        |
 
 ## Public or private
 

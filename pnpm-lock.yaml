@@ -274,6 +274,24 @@ importers:
         specifier: 23.0.0
         version: 23.0.0(@types/node@24.19.2)
 
+  packages/tokens:
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 19.2.7
+        version: 19.2.7(@types/react@19.2.18)
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+      react:
+        specifier: 19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
+
   packages/ui:
     dependencies:
       '@base-ui/react':
