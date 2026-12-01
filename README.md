@@ -8,19 +8,22 @@ written once, tested here, and kept up to date in every app by Renovate.
 
 Each has its own README. `@kaperkunde/config` is the first; the rest follow:
 
-| Package                      | What it does                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `@kaperkunde/config`         | ESLint, Prettier, tsconfig, Vitest and Playwright presets; the Renovate preset            |
-| `@kaperkunde/legal`          | Rendering and pinning the `kaperkunde/legal` documents                                    |
-| `@kaperkunde/pcpgg-protocol` | pcp.gg's tunnel protocol and connector                                                    |
-| `@kaperkunde/security`       | Rate limits, client IP, safe redirects, secret boxes, boot checks, public-address fetches |
-| `@kaperkunde/next-kit`       | `Result`, `ActionState`, site and operator helpers, Prisma, the scheduler                 |
-| `@kaperkunde/mail`           | SMTP transport, the themed email template, Mailpit test helpers                           |
-| `@kaperkunde/auth`           | The Better Auth MCP preset, OAuth discovery, route auth                                   |
-| `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                        |
-| `@kaperkunde/stripe`         | The checked Stripe webhook core                                                           |
-| `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                        |
-| `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components       |
+| Package                      | What it does                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| `@kaperkunde/config`         | ESLint, Prettier, tsconfig, Vitest and Playwright presets; the Renovate preset             |
+| `@kaperkunde/legal`          | Rendering and pinning the `kaperkunde/legal` documents                                     |
+| `@kaperkunde/pcpgg-protocol` | pcp.gg's tunnel protocol and connector                                                     |
+| `@kaperkunde/security`       | Rate limits, client IP, safe redirects, secret boxes, boot checks, public-address fetches  |
+| `@kaperkunde/next-kit`       | `Result`, `ActionState`, site and operator helpers, Prisma, the scheduler                  |
+| `@kaperkunde/mail`           | SMTP transport, the themed email template, Mailpit test helpers                            |
+| `@kaperkunde/auth`           | The Better Auth MCP preset, OAuth discovery, route auth                                    |
+| `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                         |
+| `@kaperkunde/stripe`         | The checked Stripe webhook core                                                            |
+| `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI           |
+| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, test fakes |
+| `@kaperkunde/jobs`           | Job queue: one pending row per scope, leases, reclaim and sweep                            |
+| `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                         |
+| `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components        |
 
 ## Public or private
 
