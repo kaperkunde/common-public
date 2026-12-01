@@ -825,6 +825,11 @@ export type GrantReceivedEvent = WebhookEnvelope<
     lot: GrantLot
     /** Airdrop id when source = airdrop. */
     airdropId: string | null
+    /**
+     * Present and `true` only on the app's welcome grant, given once when the center first
+     * created the user (`source` is still `"grant"`). Absent on every other grant and airdrop.
+     */
+    welcome?: true
     balance: BalanceSummary
   }
 >
