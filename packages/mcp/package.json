@@ -36,10 +36,15 @@
       "types": "./dist/next.d.mts",
       "import": "./dist/next.mjs",
       "default": "./dist/next.mjs"
+    },
+    "./stateless": {
+      "types": "./dist/stateless.d.mts",
+      "import": "./dist/stateless.mjs",
+      "default": "./dist/stateless.mjs"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/owner.ts src/next.ts src/testing.ts --format esm --dts --clean",
+    "build": "tsdown src/index.ts src/owner.ts src/next.ts src/stateless.ts src/testing.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
