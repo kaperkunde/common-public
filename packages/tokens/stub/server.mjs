@@ -197,6 +197,11 @@ export function startStub(options = {}) {
       calls: [],
       purchases: new Map(),
       refunds: new Map(),
+      // Waiting list: entries by id, the old ids a rename left behind, and the center's settings
+      // for this app (`mode` waiting|open, the default `bonus` rows).
+      waitlist: new Map(),
+      aliases: new Map(),
+      waitlistSettings: { mode: "waiting", bonus: [] },
       mode: {
         down: false,
         providerError: false,
@@ -210,6 +215,7 @@ export function startStub(options = {}) {
 
   // ------------------------------------------------------------------ wallet
   const user = (userId, email) => {
+    userId = state.aliases.get(userId) ?? userId
     let u = state.users.get(userId)
     if (!u) {
       u = {
@@ -727,6 +733,263 @@ export function startStub(options = {}) {
       ),
     )
 
+  // ------------------------------------------------------------------ waiting list
+  const normaliseEmail = (email) =>
+    String(email ?? "")
+      .trim()
+      .toLowerCase()
+  const entryJson = (e) => ({
+    id: e.id,
+    email: e.email,
+    emailVerified: e.emailVerified,
+    externalId: e.externalId,
+    walletUserId: e.walletUserId,
+    displayName: e.displayName,
+    source: e.source,
+    details: e.details,
+    status: e.status,
+    via: e.via,
+    joinedAt: e.joinedAt,
+    decidedAt: e.decidedAt,
+    bonus: e.bonus.map((b) => ({
+      provider: b.provider,
+      micros: b.micros,
+      expiresAt: b.expiresAt,
+      grantId: b.grantId,
+    })),
+  })
+  const bonusRows = (rows) =>
+    (rows ?? [])
+      .filter((b) => b && b.micros > 0)
+      .map((b) => ({
+        provider: b.provider ?? "anthropic",
+        micros: Number(b.micros),
+        expiresAt: b.expiresAt ?? null,
+        grantId: null,
+      }))
+  // Give each unsettled bonus row once the entry names a user, as `grant.received` with the
+  // waiting-list marker (the center's `settleBonuses`).
+  const settleBonuses = (e) => {
+    const userId = e.walletUserId ?? e.externalId
+    if (!userId) return
+    for (const b of e.bonus) {
+      if (b.grantId) continue
+      const u = user(userId, e.emailVerified ? e.email : undefined)
+      const lot = {
+        id: id("lot"),
+        kind: "grant",
+        provider: b.provider,
+        grantedMicros: b.micros,
+        spentMicros: 0,
+        remainingMicros: b.micros,
+        expiresAt: b.expiresAt,
+        reason: "Waiting-list bonus",
+        createdAt: now(),
+      }
+      u.lots.push(lot)
+      u.history.push({ type: "grant", at: lot.createdAt, lot })
+      b.grantId = lot.id
+      crossings(u)
+      emit("grant.received", {
+        userId: u.userId,
+        source: "grant",
+        lot,
+        airdropId: null,
+        waitlist: {
+          entryId: e.id,
+          via: e.via,
+          welcomeMail: e.via === "admin",
+        },
+        balance: summary(u),
+      })
+    }
+  }
+  const touch = (e) => {
+    e.updatedAt = now()
+    e.seq = ++waitlistSeq
+  }
+  let waitlistSeq = 0
+  const checkDetails = (details) => {
+    if (details === undefined || details === null) return null
+    if (typeof details !== "object" || Array.isArray(details)) return "details"
+    const keys = Object.keys(details)
+    if (keys.length > 10) return "details"
+    for (const k of keys)
+      if (
+        k.length > 40 ||
+        typeof details[k] !== "string" ||
+        details[k].length > 2000
+      )
+        return `details.${k}`
+    return null
+  }
+  const findByExternal = (externalId) =>
+    [...state.waitlist.values()].find((e) => e.externalId === externalId)
+  const findByEmail = (email) =>
+    [...state.waitlist.values()].find((e) => e.email === email)
+  // One join (or import row). Returns {entry, created} or {error:[code,message,extra]}.
+  const upsertEntry = (b, { importing = false } = {}) => {
+    const email = normaliseEmail(b.email)
+    if (!email || !email.includes("@") || email.length > 320)
+      return {
+        error: [
+          "invalid_request",
+          "A valid email is needed.",
+          { path: "email" },
+        ],
+      }
+    const badDetails = checkDetails(b.details)
+    if (badDetails)
+      return {
+        error: [
+          "invalid_request",
+          "details is too large.",
+          { path: badDetails },
+        ],
+      }
+    const via = b.admitted?.via ? String(b.admitted.via) : null
+    let e = findByEmail(email)
+    const bound = b.externalId ? findByExternal(b.externalId) : null
+    if (bound && (!e || bound.id !== e.id))
+      return {
+        error: ["conflict", "That externalId belongs to another entry.", {}],
+      }
+    let created = false
+    if (!e) {
+      created = true
+      e = {
+        id: id("wl"),
+        email,
+        emailVerified: false,
+        externalId: null,
+        walletUserId: null,
+        displayName: null,
+        source: null,
+        details: {},
+        status: "waiting",
+        via: null,
+        joinedAt: (importing && b.joinedAt) || now(),
+        decidedAt: null,
+        bonus: [],
+      }
+      state.waitlist.set(e.id, e)
+    }
+    if (b.emailVerified === true) e.emailVerified = true
+    if (b.externalId && !e.externalId) e.externalId = b.externalId
+    if (b.walletUserId !== undefined && b.walletUserId !== null)
+      e.walletUserId = b.walletUserId
+    if (b.displayName !== undefined && b.displayName !== null)
+      e.displayName = b.displayName
+    if (b.source !== undefined && b.source !== null) e.source = b.source
+    if (b.details) e.details = { ...e.details, ...b.details }
+    const was = e.status
+    if (importing) {
+      if (via) {
+        e.status = "accepted"
+        e.via = via
+        e.decidedAt = e.decidedAt ?? now()
+      } else if (b.admitted === undefined || b.admitted === null) {
+        // an import only ever creates waiting entries; an existing decision stands
+      }
+    } else if (
+      (via && (was === "waiting" || was === "rejected")) ||
+      (!via && was === "waiting" && state.waitlistSettings.mode === "open")
+    ) {
+      e.status = "accepted"
+      e.via = via ?? "open"
+      e.decidedAt = now()
+      e.bonus = bonusRows(state.waitlistSettings.bonus)
+    }
+    touch(e)
+    return { entry: e, created }
+  }
+  const acceptEntry = (e, bonus) => {
+    if (e.status === "accepted") return false
+    e.status = "accepted"
+    e.via = "admin"
+    e.decidedAt = now()
+    e.bonus = bonusRows(bonus ?? state.waitlistSettings.bonus)
+    touch(e)
+    const userId = e.walletUserId ?? e.externalId ?? null
+    emit("waitlist.accepted", {
+      userId,
+      entry: entryJson(e),
+      bonus: entryJson(e).bonus,
+    })
+    settleBonuses(e)
+    return true
+  }
+  const listEntries = (q) => {
+    const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 50))
+    const start = Number(q.get("cursor")) || 0
+    const since = q.get("updatedSince")
+    const all = [...state.waitlist.values()]
+      .filter(
+        (e) =>
+          (!q.get("externalId") || e.externalId === q.get("externalId")) &&
+          (!q.get("email") || e.email === normaliseEmail(q.get("email"))) &&
+          (!q.get("status") || e.status === q.get("status")) &&
+          (!since || e.updatedAt > since),
+      )
+      .sort((a, b) => a.seq - b.seq)
+    const entries = all.slice(start, start + limit)
+    return {
+      entries: entries.map(entryJson),
+      next: start + limit < all.length ? String(start + limit) : null,
+    }
+  }
+  const renameUser = (from, body) => {
+    const to = body.to
+    const fromId =
+      state.aliases.get(from) ?? (state.users.has(from) ? from : null)
+    const toId = state.aliases.get(to) ?? (state.users.has(to) ? to : null)
+    const sameEmail = (u) =>
+      body.email
+        ? [...state.users.values()]
+            .filter(
+              (x) =>
+                x !== u &&
+                x.email &&
+                x.email.toLowerCase() === normaliseEmail(body.email),
+            )
+            .map((x) => x.userId)
+        : []
+    if (fromId && toId && fromId !== toId) return { conflict: true }
+    if (fromId && toId)
+      return {
+        status: "already",
+        user: state.users.get(toId),
+        sameEmail: sameEmail(state.users.get(toId)),
+      }
+    if (!fromId && toId)
+      return {
+        status: "already",
+        user: state.users.get(toId),
+        sameEmail: sameEmail(state.users.get(toId)),
+      }
+    if (!fromId) return { status: "absent", user: null, sameEmail: [] }
+    const u = state.users.get(fromId)
+    state.users.delete(fromId)
+    u.userId = to
+    state.users.set(to, u)
+    for (const [k, v] of state.aliases)
+      if (v === fromId) state.aliases.set(k, to)
+    state.aliases.set(from, to)
+    for (const c of state.calls) if (c.userId === fromId) c.userId = to
+    for (const x of state.purchases.values())
+      if (x.userId === fromId) x.userId = to
+    for (const x of state.refunds.values())
+      if (x.userId === fromId) x.userId = to
+    return { status: "renamed", user: u, sameEmail: sameEmail(u) }
+  }
+  const appUserJson = (u) => ({
+    userId: u.userId,
+    email: u.email,
+    displayName: u.displayName,
+    createdAt: u.createdAt,
+    lastSeenAt: u.lastSeenAt,
+  })
+
   // ------------------------------------------------------------------ gateway
   async function gateway(req, res, url, raw) {
     const shape = url.pathname === "/v1/messages" ? "anthropic" : "openai"
@@ -1128,6 +1391,76 @@ export function startStub(options = {}) {
         availableMicros: available(u, known.provider),
       })
     }
+    if (p === "/api/v1/waitlist" && m === "POST") {
+      const out = upsertEntry(body)
+      if (out.error)
+        return fail(res, out.error[0], out.error[1], "api", out.error[2])
+      settleBonuses(out.entry)
+      return json(res, out.created ? 201 : 200, {
+        entry: entryJson(out.entry),
+        created: out.created,
+      })
+    }
+    if (p === "/api/v1/waitlist" && m === "GET") {
+      if (q.get("externalId") && q.get("email"))
+        return fail(
+          res,
+          "invalid_request",
+          "Ask by externalId or email, not both.",
+          "api",
+          {
+            path: "email",
+          },
+        )
+      return json(res, 200, listEntries(q))
+    }
+    if (p === "/api/v1/waitlist/import" && m === "POST") {
+      const rows = body.entries
+      if (!Array.isArray(rows) || rows.length > 500)
+        return fail(
+          res,
+          "invalid_request",
+          "entries must be an array of at most 500.",
+          "api",
+          {
+            path: "entries",
+          },
+        )
+      let created = 0,
+        updated = 0
+      const entries = []
+      for (const row of rows) {
+        const out = upsertEntry(row, { importing: true })
+        if (out.error)
+          return fail(res, out.error[0], out.error[1], "api", out.error[2])
+        if (out.created) created++
+        else updated++
+        entries.push(entryJson(out.entry))
+      }
+      return json(res, 200, { created, updated, entries })
+    }
+    r = p.match(/^\/api\/v1\/waitlist\/([^/]+)$/)
+    if (r && m === "GET") {
+      const e = state.waitlist.get(decodeURIComponent(r[1]))
+      return e
+        ? json(res, 200, entryJson(e))
+        : fail(res, "not_found", "No such waiting-list entry.")
+    }
+    r = p.match(/^\/api\/v1\/users\/([^/]+)\/rename$/)
+    if (r && m === "POST") {
+      if (!body.to || typeof body.to !== "string")
+        return fail(res, "invalid_request", "to is needed.", "api", {
+          path: "to",
+        })
+      const out = renameUser(decodeURIComponent(r[1]), body)
+      if (out.conflict)
+        return fail(res, "conflict", "Both ids are different users.")
+      return json(res, 200, {
+        status: out.status,
+        user: out.user ? appUserJson(out.user) : null,
+        sameEmail: out.sameEmail,
+      })
+    }
     r = p.match(/^\/api\/v1\/users\/([^/]+)(\/.*)?$/)
     if (!r) return fail(res, "not_found", "No such endpoint.")
     const userId = decodeURIComponent(r[1]),
@@ -1421,6 +1754,9 @@ export function startStub(options = {}) {
         users: [...state.users.values()].map((u) => balance(u)),
         calls: state.calls.map(publicCall),
         mode: state.mode,
+        waitlist: [...state.waitlist.values()].map(entryJson),
+        waitlistSettings: state.waitlistSettings,
+        aliases: Object.fromEntries(state.aliases),
       })
     if (url.pathname === "/stub/balance") {
       const u = user(body.userId)
@@ -1490,6 +1826,32 @@ export function startStub(options = {}) {
             )
           }
       return fail(res, "not_found", "No such live lot.")
+    }
+    if (url.pathname === "/stub/waitlist/mode") {
+      if (body.mode !== "waiting" && body.mode !== "open")
+        return fail(res, "invalid_request", "mode is waiting or open.", "api", {
+          path: "mode",
+        })
+      state.waitlistSettings.mode = body.mode
+      return json(res, 200, state.waitlistSettings)
+    }
+    if (url.pathname === "/stub/waitlist/bonus") {
+      state.waitlistSettings.bonus = bonusRows(body.bonus)
+      return json(res, 200, state.waitlistSettings)
+    }
+    if (
+      url.pathname === "/stub/waitlist/accept" ||
+      url.pathname === "/stub/waitlist/reject"
+    ) {
+      const e = state.waitlist.get(body.entryId)
+      if (!e) return fail(res, "not_found", "No such waiting-list entry.")
+      if (url.pathname.endsWith("/accept")) acceptEntry(e, body.bonus)
+      else if (e.status === "waiting") {
+        e.status = "rejected"
+        e.decidedAt = now()
+        touch(e)
+      }
+      return json(res, 200, entryJson(e))
     }
     if (url.pathname === "/stub/autorefill-fail") {
       const u = user(body.userId)

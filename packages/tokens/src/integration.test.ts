@@ -47,6 +47,7 @@ beforeAll(async () => {
         "balance.empty",
         "autorefill.failed",
         "grant.expired",
+        "waitlist.accepted",
       ].map((t) => [t, (e: WebhookEvent) => void received.push(e)]),
     ),
   })
@@ -600,5 +601,156 @@ describe("against the stub", () => {
     } finally {
       await new Promise((ok) => app.close(ok))
     }
+  })
+})
+
+describe("the stub's waiting list", () => {
+  it("joins once, holds, and accepts with a signed webhook then the bonus grant", async () => {
+    await control("waitlist/bonus", {
+      bonus: [
+        { provider: "anthropic", micros: 5_000_000 },
+        { provider: "openai", micros: 0 },
+      ],
+    })
+    const first = await center.joinWaitlist({
+      email: "  Ann@Example.com ",
+      externalId: "auth_ann",
+      emailVerified: true,
+      source: "signup",
+      details: { platform: "web" },
+    })
+    expect(first.created).toBe(true)
+    expect(first.entry).toMatchObject({
+      email: "ann@example.com",
+      status: "waiting",
+      via: null,
+      externalId: "auth_ann",
+      bonus: [],
+    })
+    const again = await center.joinWaitlist({ email: "ann@example.com" })
+    expect(again.created).toBe(false)
+    expect(again.entry.id).toBe(first.entry.id)
+    expect(
+      (await center.findWaitlistEntry({ externalId: "auth_ann" }))?.id,
+    ).toBe(first.entry.id)
+    expect(
+      await center.findWaitlistEntry({ email: "nobody@example.com" }),
+    ).toBe(null)
+
+    await control("waitlist/accept", { entryId: first.entry.id })
+    await until(() => received.some((e) => e.type === "grant.received"))
+    const types = received.map((e) => e.type)
+    expect(types.indexOf("waitlist.accepted")).toBeLessThan(
+      types.indexOf("grant.received"),
+    )
+    const accepted = received.find((e) => e.type === "waitlist.accepted")
+    expect(accepted).toMatchObject({
+      data: {
+        userId: "auth_ann",
+        entry: { id: first.entry.id, status: "accepted", via: "admin" },
+        bonus: [{ provider: "anthropic", micros: 5_000_000 }],
+      },
+    })
+    const grant = received.find((e) => e.type === "grant.received")
+    expect(grant?.data).toMatchObject({
+      userId: "auth_ann",
+      waitlist: { entryId: first.entry.id, via: "admin", welcomeMail: true },
+    })
+    const entry = await center.waitlistEntry(first.entry.id)
+    expect(entry.bonus[0]!.grantId).toBeTruthy()
+    expect((await center.balance("auth_ann")).grantsMicros).toBe(5_000_000)
+    // A second accept changes and sends nothing more.
+    received = []
+    await control("waitlist/accept", { entryId: first.entry.id })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(received).toEqual([])
+  })
+
+  it("reports a bypass and an open list as accepted, with the default bonus and no webhook", async () => {
+    await control("waitlist/bonus", {
+      bonus: [{ provider: "anthropic", micros: 1_000_000 }],
+    })
+    const bypass = await center.joinWaitlist({
+      email: "bo@example.com",
+      externalId: "auth_bo",
+      admitted: { via: "invite" },
+    })
+    expect(bypass.entry).toMatchObject({ status: "accepted", via: "invite" })
+    expect(bypass.entry.bonus).toHaveLength(1)
+    await control("waitlist/mode", { mode: "open" })
+    const open = await center.joinWaitlist({
+      email: "cy@example.com",
+      externalId: "auth_cy",
+    })
+    expect(open.entry).toMatchObject({ status: "accepted", via: "open" })
+    await until(
+      () => received.filter((e) => e.type === "grant.received").length === 2,
+    )
+    expect(received.some((e) => e.type === "waitlist.accepted")).toBe(false)
+  })
+
+  it("rejects, lists, pages, imports and refuses a clashing id", async () => {
+    const a = await center.joinWaitlist({ email: "a@example.com" })
+    await center.joinWaitlist({ email: "b@example.com", externalId: "x1" })
+    await control("waitlist/reject", { entryId: a.entry.id })
+    expect((await center.waitlistEntry(a.entry.id)).status).toBe("rejected")
+    const waiting = await center.listWaitlist({ status: "waiting" })
+    expect(waiting.entries.map((e) => e.email)).toEqual(["b@example.com"])
+    const paged = await center.listWaitlist({ limit: 1 })
+    expect(paged.entries).toHaveLength(1)
+    expect(paged.next).toBe("1")
+    expect(
+      (await center.listWaitlist({ limit: 1, cursor: paged.next! })).next,
+    ).toBe(null)
+    const clash = await center
+      .joinWaitlist({ email: "a@example.com", externalId: "x1" })
+      .catch((e) => e)
+    expect(isTokenError(clash, "conflict")).toBe(true)
+    const bad = await center.joinWaitlist({ email: "nope" }).catch((e) => e)
+    expect(isTokenError(bad, "invalid_request")).toBe(true)
+    const imported = await center.importWaitlist({
+      entries: [
+        { email: "old@example.com", joinedAt: "2026-01-02T03:04:05.000Z" },
+        { email: "a@example.com" },
+        { email: "member@example.com", admitted: { via: "import" } },
+      ],
+    })
+    expect(imported).toMatchObject({ created: 2, updated: 1 })
+    expect(imported.entries[0]!.joinedAt).toBe("2026-01-02T03:04:05.000Z")
+    expect(imported.entries[2]).toMatchObject({
+      status: "accepted",
+      via: "import",
+      bonus: [],
+    })
+    expect(received).toEqual([])
+  })
+
+  it("renames a user and keeps the old id as an alias", async () => {
+    await center.upsertUser("old-id", { email: "z@example.com" })
+    await control("grant", {
+      userId: "old-id",
+      provider: "anthropic",
+      micros: 7,
+    })
+    await center.upsertUser("other", { email: "Z@example.com" })
+    const r = await center.renameUser("old-id", {
+      to: "new-id",
+      email: "z@example.com",
+    })
+    expect(r.status).toBe("renamed")
+    expect(r.user?.userId).toBe("new-id")
+    expect(r.sameEmail).toEqual(["other"])
+    expect((await center.balance("old-id")).userId).toBe("new-id")
+    expect((await center.balance("new-id")).grantsMicros).toBe(7)
+    expect((await center.renameUser("old-id", { to: "new-id" })).status).toBe(
+      "already",
+    )
+    expect((await center.renameUser("ghost", { to: "ghost2" })).status).toBe(
+      "absent",
+    )
+    const clash = await center
+      .renameUser("other", { to: "new-id" })
+      .catch((e) => e)
+    expect(isTokenError(clash, "conflict")).toBe(true)
   })
 })
