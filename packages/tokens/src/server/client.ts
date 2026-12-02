@@ -22,6 +22,10 @@ import type {
   CheckoutSession,
   HeaderCharge,
   HistoryPage,
+  ImportWaitlistRequest,
+  ImportWaitlistResponse,
+  JoinWaitlistRequest,
+  JoinWaitlistResponse,
   ModelInfo,
   OwnEndpoint,
   OwnEndpointInput,
@@ -31,12 +35,17 @@ import type {
   PurchasesPage,
   Refund,
   RefundRequest,
+  RenameUserRequest,
+  RenameUserResponse,
   RouteDecision,
   RouteRequest,
   SalePrices,
   SpeechRequest,
   UpsertUserRequest,
   VoiceInfo,
+  WaitlistEntry,
+  WaitlistPage,
+  WaitlistQuery,
 } from "../types"
 
 export type TokenCenterOptions = {
@@ -188,6 +197,59 @@ export function createTokenCenter(options: TokenCenterOptions) {
       userId: string,
       query: { limit?: number; cursor?: string } = {},
     ) => json<HistoryPage>("GET", `${user(userId)}/history`, { query }),
+
+    /**
+     * Re-key one of the app's users: everything the center holds for `userId` answers to
+     * `request.to` from now on, and `userId` stays an alias of it. `status` says whether
+     * anything moved (`renamed`), it already had (`already`) or neither id exists (`absent`);
+     * `sameEmail` lists other users with the verified address, for the admin to merge.
+     */
+    renameUser: (userId: string, request: RenameUserRequest) =>
+      json<RenameUserResponse>("POST", `${user(userId)}/rename`, {
+        body: request,
+      }),
+
+    // --- waiting list
+    /**
+     * Report a person to the app's waiting list (idempotent on the address). `created` is true
+     * only on the request that created the entry: the one that should mail the applicant.
+     */
+    joinWaitlist: (request: JoinWaitlistRequest) =>
+      json<JoinWaitlistResponse>("POST", "/api/v1/waitlist", {
+        body: request,
+      }),
+    /** The entry of one person, by the app's id for them or by address; `null` when there is none. */
+    findWaitlistEntry: async (
+      ref: { externalId: string } | { email: string },
+    ): Promise<WaitlistEntry | null> => {
+      const query =
+        "externalId" in ref
+          ? { externalId: ref.externalId }
+          : { email: ref.email }
+      if (!Object.values(query)[0])
+        throw new Error(
+          "findWaitlistEntry: an externalId or email is required.",
+        )
+      const page = await json<WaitlistPage>("GET", "/api/v1/waitlist", {
+        query: { ...query, limit: 1 },
+      })
+      return page.entries[0] ?? null
+    },
+    waitlistEntry: (entryId: string) => {
+      if (!entryId) throw new Error("entryId is required.")
+      return json<WaitlistEntry>(
+        "GET",
+        `/api/v1/waitlist/${encodeURIComponent(entryId)}`,
+      )
+    },
+    listWaitlist: (query: WaitlistQuery = {}) =>
+      json<WaitlistPage>("GET", "/api/v1/waitlist", { query }),
+    /** Backfill (up to 500 rows): never mails, never grants. */
+    importWaitlist: (request: ImportWaitlistRequest) =>
+      json<ImportWaitlistResponse>("POST", "/api/v1/waitlist/import", {
+        body: request,
+        timeoutMs: defaultTimeout + 20_000,
+      }),
 
     // --- calls (the ledger)
     calls: (userId: string, query: CallsQuery = {}) =>

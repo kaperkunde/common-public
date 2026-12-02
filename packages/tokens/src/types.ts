@@ -825,6 +825,17 @@ export type GrantReceivedEvent = WebhookEnvelope<
     lot: GrantLot
     /** Airdrop id when source = airdrop. */
     airdropId: string | null
+    /**
+     * Present and `true` only on the app's welcome grant, given once when the center first
+     * created the user (`source` is still `"grant"`). Absent on every other grant and airdrop.
+     */
+    welcome?: true
+    /**
+     * Present only on a waiting-list bonus. `welcomeMail` is true when the app sends a welcome
+     * mail that names the bonus (`via: "admin"`), so a receiver skips its own notice then and
+     * only then.
+     */
+    waitlist?: { entryId: string; via: WaitlistVia; welcomeMail: boolean }
     balance: BalanceSummary
   }
 >
@@ -897,6 +908,7 @@ export type WebhookEvent =
   | BalanceEmptyEvent
   | AutoRefillFailedEvent
   | GrantExpiredEvent
+  | WaitlistAcceptedEvent
 export type WebhookEventType = WebhookEvent["type"]
 
 export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = [
@@ -908,9 +920,137 @@ export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = [
   "balance.empty",
   "autorefill.failed",
   "grant.expired",
+  "waitlist.accepted",
 ]
 
 /** Retry schedule after a non-2xx or a timeout (10 s): then the delivery is dead (admin may replay). */
 export const WEBHOOK_RETRY_SECONDS = [
   60, 300, 1800, 7200, 21600, 43200, 86400,
 ] as const
+
+// ---------------------------------------------------------------------------------------------
+// Waiting list (CHANGES 46-50, added 2026-12)
+// ---------------------------------------------------------------------------------------------
+
+export const WAITLIST_STATUSES = ["waiting", "accepted", "rejected"] as const
+export type WaitlistStatus = (typeof WAITLIST_STATUSES)[number]
+
+/**
+ * How an entry got past the list. `admin`: accepted in the center (page or admin MCP); `open`:
+ * the app's list was open when it joined; `import`: brought in by a backfill; anything else is
+ * the app's own word for a way in that skips the list (`invite`, `friend`, `beta-reader`,
+ * `guest`, `admin_email`).
+ */
+export type WaitlistVia = "admin" | "open" | "import" | (string & {})
+
+/** One provider's bonus for an accepted entry. A 0 amount is never stored. */
+export type WaitlistBonus = {
+  provider: ProviderId
+  micros: Micros
+  /** When the lot expires, or null for never; null too until the grant is given. */
+  expiresAt: IsoTime | null
+  /** The grant once given; null while it waits for the app to name the user (an email-only entry). */
+  grantId: string | null
+}
+
+export type WaitlistEntry = {
+  /** `wl_…` */
+  id: string
+  /** Lower-cased and trimmed by the center. */
+  email: string
+  emailVerified: boolean
+  /** The app's stable id for the person (its auth user id), once there is an account. */
+  externalId: string | null
+  /** The center user the bonus goes to when it is not `externalId`. */
+  walletUserId: string | null
+  displayName: string | null
+  /** Where they joined: `signup`, `landing`, `waitlist-form`, `import`, … (the app's word). */
+  source: string | null
+  /** What the app's form asked, for the admin (pcp.gg: use case, platform). At most 10 keys. */
+  details: Record<string, string>
+  status: WaitlistStatus
+  via: WaitlistVia | null
+  joinedAt: IsoTime
+  /** When it was accepted or rejected. */
+  decidedAt: IsoTime | null
+  bonus: WaitlistBonus[]
+}
+
+export type JoinWaitlistRequest = {
+  email: string
+  /** True only when the app has verified the address. Only ever moves false -> true. */
+  emailVerified?: boolean
+  externalId?: string | null
+  walletUserId?: string | null
+  displayName?: string | null
+  source?: string | null
+  details?: Record<string, string> | null
+  /**
+   * The app already let them in another way (an invite, a friend, a guest device, the admin's
+   * own address): recorded as accepted with this `via`, given the app's default bonus, the admin
+   * told; no webhook back.
+   */
+  admitted?: { via: string } | null
+}
+export type JoinWaitlistResponse = {
+  entry: WaitlistEntry
+  /** True only on the request that created the entry: the one that should mail the applicant. */
+  created: boolean
+}
+
+export type WaitlistQuery = {
+  externalId?: string
+  email?: string
+  status?: WaitlistStatus
+  /** Entries changed after this moment (a polling cursor), oldest first. */
+  updatedSince?: IsoTime
+  /** 1..200, default 50. */
+  limit?: number
+  cursor?: string
+}
+export type WaitlistPage = { entries: WaitlistEntry[]; next: string | null }
+
+/** Backfill: up to 500 rows; never mails, never grants; `joinedAt` is honoured; `admitted` gives via `import`… or the via named. */
+export type ImportWaitlistRequest = {
+  entries: (JoinWaitlistRequest & { joinedAt?: IsoTime | null })[]
+}
+export type ImportWaitlistResponse = {
+  created: number
+  updated: number
+  entries: WaitlistEntry[]
+}
+
+/** The admin accepted an entry in the center. Not sent for `admitted` reports, open joins or imports. */
+export type WaitlistAcceptedEvent = WebhookEnvelope<
+  "waitlist.accepted",
+  {
+    /** `walletUserId ?? externalId ?? null`, for receivers that key on `userId`. */
+    userId: string | null
+    entry: WaitlistEntry
+    /** The bonus as decided (each grant follows as its own `grant.received`). */
+    bonus: WaitlistBonus[]
+  }
+>
+
+// ---------------------------------------------------------------------------------------------
+// Users: a stable id (CHANGES 51-52, added 2026-12)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Re-key one of the app's users: everything the center holds for `:userId` (wallet, lots,
+ * calls, purchases, refunds, card, auto-refill, own endpoint) answers to `to` from now on, and
+ * `:userId` stays an alias of it, so a request or a webhook in flight under the old id lands
+ * in the same wallet.
+ */
+export type RenameUserRequest = {
+  to: string
+  /** The person's verified address, to find other users of this app that may be theirs. */
+  email?: string | null
+}
+export type RenameUserResponse = {
+  /** renamed: moved now; already: `:userId` is already an alias of `to` (or `to` alone exists); absent: neither exists, nothing to move. */
+  status: "renamed" | "already" | "absent"
+  user: AppUser | null
+  /** Other users of this app with that verified email (not aliases of `to`): candidates for the admin to merge. */
+  sameEmail: string[]
+}

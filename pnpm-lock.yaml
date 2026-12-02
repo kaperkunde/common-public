@@ -298,6 +298,18 @@ importers:
         specifier: 4.3.3
         version: 4.3.3
 
+  packages/waitlist:
+    devDependencies:
+      '@kaperkunde/mail':
+        specifier: workspace:*
+        version: link:../mail
+      '@kaperkunde/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      nodemailer:
+        specifier: 10.3.1
+        version: 10.3.1
+
 packages:
 
   '@ai-sdk/anthropic@4.0.59':

@@ -42,3 +42,4 @@ export {
   type ConsentRequest,
   type ScopeInfo,
 } from "./next/scopes"
+export { statelessMcp, type StatelessMcpOptions } from "./next/stateless"

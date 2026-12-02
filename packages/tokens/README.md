@@ -259,7 +259,7 @@ becomes its status class's (a 409 is `conflict`) with the center's own message.
 ### Webhooks
 
 The center posts signed events (`grant.received`, `purchase.completed`,
-`purchase.refunded`, `purchase.refund_failed`, `balance.low`, `balance.empty`, `autorefill.failed`, `grant.expired`). Verify
+`purchase.refunded`, `purchase.refund_failed`, `balance.low`, `balance.empty`, `autorefill.failed`, `grant.expired`, `waitlist.accepted`). Verify
 the **raw body**, then handle idempotently on `event.id`: deliveries repeat
 and arrive out of order.
 
@@ -286,6 +286,50 @@ toleranceSeconds })` returns the typed event or throws a
 `WebhookVerificationError` (`reason`: `malformed`, `signature`, `stale`,
 `body`); the compare is constant-time and the tolerance 300 s. In the pages
 router use `nodeHandler(webhookRoute(…))` with `bodyParser: false`.
+
+## Waiting list
+
+A center can keep an app's beta waiting list. The app holds people locally
+(its own mark), reports them, and lets them in when the center says so; the
+center never mails an applicant, only the admin. `createTokenCenter` has the
+calls; [`@kaperkunde/waitlist`](../waitlist) is the flow built on them.
+
+```ts
+const { entry, created } = await center.joinWaitlist({
+  email, // lower-cased and trimmed by the center
+  externalId: authUser.id, // the app's stable id, once there is an account
+  emailVerified: true, // only ever moves false -> true
+  source: "signup",
+})
+// created is true only on the request that made the entry: mail the applicant then.
+await center.findWaitlistEntry({ externalId }) // WaitlistEntry | null
+await center.waitlistEntry(entryId)
+await center.listWaitlist({ status: "waiting", limit: 50 }) // { entries, next }
+await center.importWaitlist({ entries }) // up to 500, never mails, never grants
+```
+
+- **Join after verification** where the app verifies addresses; email-only
+  forms join at once with `emailVerified: false`.
+- **Bypass**: a person the app let in another way (an invite, a friend, a
+  guest) is reported with `admitted: { via: "invite" }`: recorded as accepted,
+  given the app's default bonus, the admin told, no webhook back.
+- **Open mode** (switched per app in the center): every join is accepted at
+  once with `via: "open"` and the default bonus.
+- **Acceptance in the center** (`via: "admin"`) sends the signed
+  `waitlist.accepted` event and then one `grant.received` per bonus row.
+  `grant.received.data.waitlist` marks a waiting-list bonus; `welcomeMail` is
+  true when the app's welcome mail names it, so skip your own notice then.
+- **Rejected** sends nothing; the app keeps holding. Accepting later is allowed.
+
+## Stable user ids
+
+`center.renameUser(userId, { to, email? })` re-keys one of the app's users:
+the wallet, lots, calls, purchases, card, auto-refill and own endpoint answer to
+`to` from now on, and the old id stays an alias, so a request or webhook in
+flight under it lands in the same wallet. The answer's `status` is `renamed`,
+`already` or `absent`, and `sameEmail` lists other users with that verified
+address, for the admin to merge. A target that is already a different user is
+`conflict`.
 
 ## Components
 
@@ -462,7 +506,11 @@ Test controls (no auth; the real center has none of these):
 | `POST /stub/autorefill-fail {"userId"}`                                                                                        | Turn auto-refill off, send `autorefill.failed`                                                                                                                                                                                                                                                                                            |
 | `GET /stub/checkout/:purchaseId`                                                                                               | The "Stripe page": pays, credits, sends `purchase.completed`, 303 back                                                                                                                                                                                                                                                                    |
 | `GET /stub/card/:userId?to=`                                                                                                   | Saves a Visa ending 4242 and redirects to `to`                                                                                                                                                                                                                                                                                            |
-| `GET /stub/state`                                                                                                              | Every balance and call, for assertions                                                                                                                                                                                                                                                                                                    |
+| `POST /stub/waitlist/mode {"mode":"open"}`                                                                                     | The app's list is open (`"waiting"`, the default)                                                                                                                                                                                                                                                                                         |
+| `POST /stub/waitlist/bonus {"bonus":[{"provider","micros","expiresAt"?}]}`                                                     | The default bonus given on every acceptance other than `admin`, and used by `accept` when it names none                                                                                                                                                                                                                                   |
+| `POST /stub/waitlist/accept {"entryId","bonus"?}`                                                                              | Accept as the admin: signed `waitlist.accepted`, then `grant.received` per bonus row; returns the entry                                                                                                                                                                                                                                   |
+| `POST /stub/waitlist/reject {"entryId"}`                                                                                       | Reject a waiting entry (nothing is sent)                                                                                                                                                                                                                                                                                                  |
+| `GET /stub/state`                                                                                                              | Every balance and call, the waiting-list entries and the id aliases, for assertions                                                                                                                                                                                                                                                       |
 
 A Playwright test follows the checkout URL the app returns and lands on the
 app's success URL with the wallet credited. The stub's webhooks are signed

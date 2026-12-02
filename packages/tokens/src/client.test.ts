@@ -227,4 +227,65 @@ describe("createTokenCenter", () => {
     expect(w.action).toBe("wait")
     expect(w.detail.retryAfterSeconds).toBe(3)
   })
+
+  it("joins the waiting list, finds an entry and imports a backfill", async () => {
+    const entry = { id: "wl_1", email: "a@b.c" }
+    const fetchImpl = vi.fn(async (url: string) =>
+      ok(
+        url.includes("/import")
+          ? { created: 1, updated: 0, entries: [entry] }
+          : url.includes("?")
+            ? { entries: [entry], next: null }
+            : { entry, created: true },
+      ),
+    )
+    const c = center(fetchImpl as unknown as typeof fetch)
+    const joined = await c.joinWaitlist({ email: "a@b.c", source: "signup" })
+    expect(joined.created).toBe(true)
+    const found = await c.findWaitlistEntry({ externalId: "u 1" })
+    expect(found).toEqual(entry)
+    await c.findWaitlistEntry({ email: "a@b.c" })
+    await c.listWaitlist({ status: "waiting", limit: 5 })
+    await c.waitlistEntry("wl/1")
+    await c.importWaitlist({ entries: [{ email: "a@b.c" }] })
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
+      "POST https://c.test/api/v1/waitlist",
+      "GET https://c.test/api/v1/waitlist?externalId=u+1&limit=1",
+      "GET https://c.test/api/v1/waitlist?email=a%40b.c&limit=1",
+      "GET https://c.test/api/v1/waitlist?status=waiting&limit=5",
+      "GET https://c.test/api/v1/waitlist/wl%2F1",
+      "POST https://c.test/api/v1/waitlist/import",
+    ])
+    expect(JSON.parse(calls[0]![1].body as string)).toEqual({
+      email: "a@b.c",
+      source: "signup",
+    })
+  })
+
+  it("answers null when no waiting-list entry matches", async () => {
+    const c = center((async () =>
+      ok({ entries: [], next: null })) as typeof fetch)
+    expect(await c.findWaitlistEntry({ email: "x@y.z" })).toBeNull()
+    await expect(c.findWaitlistEntry({ email: "" })).rejects.toThrow()
+  })
+
+  it("renames a user", async () => {
+    const fetchImpl = vi.fn(async () =>
+      ok({ status: "renamed", user: null, sameEmail: [] }),
+    )
+    const c = center(fetchImpl as unknown as typeof fetch)
+    const r = await c.renameUser("old/id", { to: "new", email: "a@b.c" })
+    expect(r.status).toBe("renamed")
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    expect(url).toBe("https://c.test/api/v1/users/old%2Fid/rename")
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body as string)).toEqual({
+      to: "new",
+      email: "a@b.c",
+    })
+  })
 })
