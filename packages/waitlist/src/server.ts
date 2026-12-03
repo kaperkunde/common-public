@@ -10,7 +10,10 @@ import { decisionOf, type WaitlistDecision } from "./index"
 
 export type WaitlistCenter = Pick<
   TokenCenter,
-  "joinWaitlist" | "findWaitlistEntry" | "importWaitlist"
+  | "joinWaitlist"
+  | "findWaitlistEntry"
+  | "importWaitlist"
+  | "deleteWaitlistEntry"
 >
 
 export type WaitlistOptions = {
@@ -151,6 +154,31 @@ export const createWaitlist = (options: WaitlistOptions) => {
      * mail. A way in other than `via: "admin"` is admitted and marked without a welcome mail.
      */
     settle,
+
+    /**
+     * Forget one person's entry in the center (call it when their account is deleted), by the
+     * app's id for them or by the entry's id. The wallet and its grants stay. "absent" means the
+     * center has none (it counts as done, as does an unconfigured center); "unreachable" means
+     * the center did not answer or refused, so ask again later. Never throws.
+     */
+    async forget(
+      ref: { externalId: string } | { entryId: string },
+    ): Promise<"deleted" | "absent" | "unreachable"> {
+      const center = options.center()
+      if (!center) return "absent"
+      try {
+        await within(center.deleteWaitlistEntry(ref), timeoutMs)
+        return "deleted"
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          (error as { status?: number }).status === 404
+        )
+          return "absent"
+        log("The waiting list could not be reached on forget.", error)
+        return "unreachable"
+      }
+    },
 
     /** For `webhookRoute({ handlers: { "waitlist.accepted": … } })`. */
     acceptedHandler(

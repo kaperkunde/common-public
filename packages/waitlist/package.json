@@ -39,7 +39,7 @@
   },
   "peerDependencies": {
     "@kaperkunde/mail": ">=0.4.1",
-    "@kaperkunde/tokens": ">=0.4.0"
+    "@kaperkunde/tokens": ">=0.5.0"
   },
   "devDependencies": {
     "@kaperkunde/mail": "workspace:*",

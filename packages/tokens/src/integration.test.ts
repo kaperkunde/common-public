@@ -666,6 +666,26 @@ describe("the stub's waiting list", () => {
     expect(received).toEqual([])
   })
 
+  it("forgets an entry by id, by externalId and by address, and says not_found after", async () => {
+    const a = await center.joinWaitlist({ email: "a@example.com" })
+    const b = await center.joinWaitlist({
+      email: "b@example.com",
+      externalId: "auth_b",
+    })
+    await center.joinWaitlist({ email: "c@example.com" })
+    await center.deleteWaitlistEntry({ entryId: a.entry.id })
+    await center.deleteWaitlistEntry({ externalId: "auth_b" })
+    await center.deleteWaitlistEntry({ email: "C@example.com" })
+    expect((await center.listWaitlist()).entries).toEqual([])
+    await expect(
+      center.deleteWaitlistEntry({ entryId: a.entry.id }),
+    ).rejects.toMatchObject({ status: 404, code: "not_found" })
+    await expect(
+      center.deleteWaitlistEntry({ externalId: "auth_b" }),
+    ).rejects.toMatchObject({ status: 404 })
+    expect(b.entry.id).toBeTruthy()
+  })
+
   it("reports a bypass and an open list as accepted, with the default bonus and no webhook", async () => {
     await control("waitlist/bonus", {
       bonus: [{ provider: "anthropic", micros: 1_000_000 }],

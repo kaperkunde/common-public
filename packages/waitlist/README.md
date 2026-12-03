@@ -118,6 +118,12 @@ if (held && shouldCheck(user.id)) {
 }
 ```
 
+```ts
+// When an account is deleted, ask the center to forget the waiting-list entry too
+// (the wallet and its grants stay). 404 counts as done; "unreachable" is worth retrying.
+const result = await waitlist.forget({ externalId: user.id }) // "deleted" | "absent" | "unreachable"
+```
+
 `settle` is idempotent: your `admit` is a conditional update (`held → member`), so the webhook
 and the self-heal can both run and the person is welcomed once. A failed welcome mail is
 rethrown, so the webhook answers 500 and the center redelivers; `markWelcomed` follows only a

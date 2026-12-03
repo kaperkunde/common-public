@@ -244,6 +244,33 @@ export function createTokenCenter(options: TokenCenterOptions) {
     },
     listWaitlist: (query: WaitlistQuery = {}) =>
       json<WaitlistPage>("GET", "/api/v1/waitlist", { query }),
+    /**
+     * Forget the app's own entry (and its bonus rows; never the person's wallet, grants or money
+     * history), named by its id, by the app's id for the person or by address. Throws
+     * `TokenCenterError` with `status` 404 when there is none (an unknown entry, another app's, or
+     * one already deleted): a caller that only wants it gone treats that as done.
+     */
+    deleteWaitlistEntry: async (
+      ref: { entryId: string } | { externalId: string } | { email: string },
+    ): Promise<void> => {
+      if ("entryId" in ref) {
+        if (!ref.entryId) throw new Error("entryId is required.")
+        await json<void>(
+          "DELETE",
+          `/api/v1/waitlist/${encodeURIComponent(ref.entryId)}`,
+        )
+        return
+      }
+      const query =
+        "externalId" in ref
+          ? { externalId: ref.externalId }
+          : { email: ref.email }
+      if (!Object.values(query)[0])
+        throw new Error(
+          "deleteWaitlistEntry: an entryId, externalId or email is required.",
+        )
+      await json<void>("DELETE", "/api/v1/waitlist", { query })
+    },
     /** Backfill (up to 500 rows): never mails, never grants. */
     importWaitlist: (request: ImportWaitlistRequest) =>
       json<ImportWaitlistResponse>("POST", "/api/v1/waitlist/import", {

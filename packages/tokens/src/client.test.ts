@@ -270,6 +270,40 @@ describe("createTokenCenter", () => {
     await expect(c.findWaitlistEntry({ email: "" })).rejects.toThrow()
   })
 
+  it("deletes a waiting-list entry by id, externalId or address, and refuses an empty one", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }))
+    const c = center(fetchImpl as unknown as typeof fetch)
+    await c.deleteWaitlistEntry({ entryId: "wl/1" })
+    await c.deleteWaitlistEntry({ externalId: "u 1" })
+    await c.deleteWaitlistEntry({ email: "a@b.c" })
+    const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
+      "DELETE https://c.test/api/v1/waitlist/wl%2F1",
+      "DELETE https://c.test/api/v1/waitlist?externalId=u+1",
+      "DELETE https://c.test/api/v1/waitlist?email=a%40b.c",
+    ])
+    await expect(c.deleteWaitlistEntry({ entryId: "" })).rejects.toThrow()
+    await expect(c.deleteWaitlistEntry({ email: "" })).rejects.toThrow()
+  })
+
+  it("surfaces a 404 from a waiting-list delete as a not_found error", async () => {
+    const c = center(
+      (async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "not_found",
+              message: "No such waiting-list entry.",
+            },
+          }),
+          { status: 404, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    )
+    await expect(
+      c.deleteWaitlistEntry({ entryId: "wl_x" }),
+    ).rejects.toMatchObject({ status: 404, code: "not_found" })
+  })
+
   it("renames a user", async () => {
     const fetchImpl = vi.fn(async () =>
       ok({ status: "renamed", user: null, sameEmail: [] }),
