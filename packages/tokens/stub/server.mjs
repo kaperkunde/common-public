@@ -1439,7 +1439,28 @@ export function startStub(options = {}) {
       }
       return json(res, 200, { created, updated, entries })
     }
+    if (p === "/api/v1/waitlist" && m === "DELETE") {
+      const x = q.get("externalId")
+      const mail = q.get("email")
+      if (Boolean(x) === Boolean(mail))
+        return fail(
+          res,
+          "invalid_request",
+          "Name the entry by externalId or by email, one of them.",
+        )
+      const e = [...state.waitlist.values()].find((v) =>
+        x ? v.externalId === x : v.email === normaliseEmail(mail),
+      )
+      if (!e) return fail(res, "not_found", "No such waiting-list entry.")
+      state.waitlist.delete(e.id)
+      return json(res, 204)
+    }
     r = p.match(/^\/api\/v1\/waitlist\/([^/]+)$/)
+    if (r && m === "DELETE") {
+      if (!state.waitlist.delete(decodeURIComponent(r[1])))
+        return fail(res, "not_found", "No such waiting-list entry.")
+      return json(res, 204)
+    }
     if (r && m === "GET") {
       const e = state.waitlist.get(decodeURIComponent(r[1]))
       return e

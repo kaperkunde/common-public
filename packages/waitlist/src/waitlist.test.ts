@@ -186,6 +186,7 @@ const fakeCenter = (patch: Partial<WaitlistCenter> = {}): WaitlistCenter => ({
     updated: 0,
     entries: [],
   })),
+  deleteWaitlistEntry: vi.fn(async () => undefined),
   ...patch,
 })
 
@@ -447,5 +448,54 @@ describe("bonusAnnouncedByWelcome", () => {
     expect(bonusAnnouncedByWelcome(grant({ welcomeMail: true }))).toBe(true)
     expect(bonusAnnouncedByWelcome(grant({ welcomeMail: false }))).toBe(false)
     expect(bonusAnnouncedByWelcome(grant())).toBe(false)
+  })
+})
+
+describe("forget", () => {
+  it("deletes by externalId or entry id, and never throws", async () => {
+    const center = fakeCenter()
+    const { waitlist } = make(center)
+    expect(await waitlist.forget({ externalId: "u1" })).toBe("deleted")
+    expect(await waitlist.forget({ entryId: "wl_1" })).toBe("deleted")
+    expect(center.deleteWaitlistEntry).toHaveBeenNthCalledWith(1, {
+      externalId: "u1",
+    })
+    expect(center.deleteWaitlistEntry).toHaveBeenNthCalledWith(2, {
+      entryId: "wl_1",
+    })
+  })
+
+  it("treats a 404 and an unconfigured center as done", async () => {
+    const gone = make(
+      fakeCenter({
+        deleteWaitlistEntry: async () => {
+          throw Object.assign(new Error("No such waiting-list entry."), {
+            status: 404,
+          })
+        },
+      }),
+    )
+    expect(await gone.waitlist.forget({ externalId: "u1" })).toBe("absent")
+    expect(gone.log).not.toHaveBeenCalled()
+    expect(await make(null).waitlist.forget({ externalId: "u1" })).toBe(
+      "absent",
+    )
+  })
+
+  it("says unreachable, and logs, when the center fails or is slow", async () => {
+    const down = make(
+      fakeCenter({
+        deleteWaitlistEntry: async () => {
+          throw Object.assign(new Error("down"), { status: 503 })
+        },
+      }),
+    )
+    expect(await down.waitlist.forget({ externalId: "u1" })).toBe("unreachable")
+    expect(down.log).toHaveBeenCalled()
+    const slow = make(
+      fakeCenter({ deleteWaitlistEntry: () => new Promise(() => undefined) }),
+      { timeoutMs: 20 },
+    )
+    expect(await slow.waitlist.forget({ externalId: "u1" })).toBe("unreachable")
   })
 })

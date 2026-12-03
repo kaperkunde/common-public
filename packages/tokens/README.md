@@ -306,6 +306,7 @@ await center.findWaitlistEntry({ externalId }) // WaitlistEntry | null
 await center.waitlistEntry(entryId)
 await center.listWaitlist({ status: "waiting", limit: 50 }) // { entries, next }
 await center.importWaitlist({ entries }) // up to 500, never mails, never grants
+await center.deleteWaitlistEntry({ externalId }) // forget it (404 -> TokenCenterError); the wallet stays
 ```
 
 - **Join after verification** where the app verifies addresses; email-only
