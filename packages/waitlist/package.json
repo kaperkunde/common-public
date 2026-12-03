@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/waitlist",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The app's side of a beta waiting list kept by the Token Center: join, bypass reports, the acceptance webhook, the self-heal and the two branded emails.",
   "license": "MIT",
   "type": "module",
