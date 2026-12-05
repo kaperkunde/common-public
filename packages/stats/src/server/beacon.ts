@@ -24,6 +24,8 @@ export type BeaconBody = {
   utmCampaign?: string
   ref?: string
   journey?: string
+  /** False for a page view inside the visit: not a source. */
+  entry?: boolean
   funnel?: string
   step?: string
   name?: string
@@ -88,6 +90,7 @@ async function handleBody(
       utmCampaign: text(body.utmCampaign, 64),
       ref: text(body.ref, 64),
       journey: text(body.journey, 64),
+      entry: body.entry === false ? false : true,
       attrs:
         body.attrs &&
         typeof body.attrs === "object" &&

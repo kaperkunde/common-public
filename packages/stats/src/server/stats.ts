@@ -71,6 +71,8 @@ export type TrackInput = {
   /** The request's method: anything but GET or HEAD is not a page view. */
   method?: string
   journey?: string
+  /** Whether this page view began the visit. Default: true, unless the request's own `Referer` is this site. */
+  entry?: boolean
   utmSource?: string
   utmMedium?: string
   utmCampaign?: string
@@ -140,6 +142,17 @@ function referrerHostOf(referrer: string, ownHost: string): string {
     return bare === own ? "" : bare
   } catch {
     return ""
+  }
+}
+
+/** Whether a referring address is a page of this very site. */
+function ownReferrer(referrer: string, ownHost: string): boolean {
+  if (!referrer) return false
+  try {
+    const from = new URL(referrer).host.toLowerCase().replace(/^www\./, "")
+    return from === ownHost.replace(/:\d+$/, "").replace(/^www\./, "")
+  } catch {
+    return false
   }
 }
 
@@ -296,6 +309,11 @@ export function createStats(options: StatsOptions = {}): Stats {
         input.referrer !== undefined
           ? input.referrer
           : readHeader(bag, "referer")
+      // A request that came from a page of this very site is a click inside
+      // it. A beacon says so itself, its own Referer being the page it is on.
+      const entry =
+        input.entry ??
+        !(input.referrer === undefined && ownReferrer(referrer, host))
       const ref =
         cleanRef(input.ref) ||
         cleanRef(
@@ -321,6 +339,7 @@ export function createStats(options: StatsOptions = {}): Stats {
       if (named?.name) event.name = named.name
       if (named?.funnel) event.funnel = named.funnel
       if (named?.step) event.step = named.step
+      if (kind === "pageview" && !entry) event.entry = false
       const journey = clip(input.journey, 64)
       if (journey) event.journey = journey
       const referrerHost = referrerHostOf(referrer, host)

@@ -134,6 +134,28 @@ describe("createStats rules", () => {
     expect(sink.events()[0]!.referrerHost).toBeUndefined()
   })
 
+  it("marks a click inside the site as no entry, and a visit's first page view as one", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser({ referer: "https://www.plek.je/features" }), {
+      path: "/about",
+    })
+    await stats.pageview(browser({ referer: "https://google.nl/" }), {
+      path: "/about",
+    })
+    await stats.pageview(browser(), { path: "/about" })
+    await stats.pageview(browser({ referer: "https://plek.je/" }), {
+      path: "/about",
+      entry: true,
+    })
+    await stats.flush()
+    expect(sink.events().map((e) => e.entry)).toEqual([
+      false,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
   it("asks the app's country resolver only when the CDN said nothing", async () => {
     const country = vi.fn(() => "be")
     const { stats, sink } = await setup({ country })
@@ -309,6 +331,16 @@ describe("beaconHandler", () => {
       utmSource: "nl",
       journey: "j1",
     })
+  })
+
+  it("passes on that a page view is inside the visit", async () => {
+    const { stats, sink } = await setup()
+    await beaconHandler(stats)(
+      post({ t: "pageview", path: "/b", entry: false }),
+    )
+    await beaconHandler(stats)(post({ t: "pageview", path: "/a" }))
+    await stats.flush()
+    expect(sink.events().map((e) => e.entry)).toEqual([false, undefined])
   })
 
   it("passes only declared steps and names", async () => {

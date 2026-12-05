@@ -36,6 +36,11 @@ export type StatsEvent = {
   visitor: string
   /** One tab session's id (a uuid): every step of a funnel carries it. */
   journey?: string
+  /**
+   * Whether this page view began the visit. `false` for a click inside the
+   * site, which is not a source of anything. Absent means true.
+   */
+  entry?: boolean
   funnel?: string
   step?: string
   referrerHost?: string

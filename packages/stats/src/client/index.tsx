@@ -90,6 +90,7 @@ export function StatsBeacon(props: StatsBeaconProps): null {
       t: "pageview",
       path,
       journey: journeyId(),
+      entry: landing,
       ...(landing
         ? {
             referrer: first.referrer,
