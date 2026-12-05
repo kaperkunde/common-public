@@ -8,13 +8,14 @@ all of it is passed in.
 
 No React, no Next, no Better Auth, so pages-router and app-router apps use it alike.
 
-| Entry                         | What                                                                                                                               |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `@kaperkunde/waitlist`        | `decisionOf`, `bonusMicros` and the types (re-exported from `@kaperkunde/tokens`)                                                  |
-| `@kaperkunde/waitlist/emails` | `waitingListEmail`, `welcomeEmail`, `bonusText`: content for `@kaperkunde/mail`'s mailer                                           |
-| `@kaperkunde/waitlist/server` | `createWaitlist` (`join`, `admitted`, `check`, `settle`, `acceptedHandler`, `importAll`), `shouldCheck`, `bonusAnnouncedByWelcome` |
+| Entry                         | What                                                                                                                                                                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kaperkunde/waitlist`        | `decisionOf`, `bonusMicros`, the invite words (`INVITE_PARAM`, `canonicalCode`, `isCodeShape`, `displayCode`, `inviteFromSearch`, `inviteRefusalText`, `UNCHECKED_TEXT`) and the types (re-exported from `@kaperkunde/tokens`)                     |
+| `@kaperkunde/waitlist/emails` | `waitingListEmail`, `welcomeEmail`, `inviteEmail`, `bonusText`: content for `@kaperkunde/mail`'s mailer                                                                                                                                            |
+| `@kaperkunde/waitlist/server` | `createWaitlist` (`join`, `admitted`, `check`, `checkInvite`, `settle`, `acceptedHandler`, `importAll`, `importInvites`, `referrals`, `referralQualifiedHandler`, `inviteSendHandler`), `referralRoutes`, `shouldCheck`, `bonusAnnouncedByWelcome` |
+| `@kaperkunde/waitlist/react`  | `useReferrals`, `ReferralLink`: the signed-in user's referral links, unstyled (optional peer `react`)                                                                                                                                              |
 
-Peers: `@kaperkunde/tokens` ≥ 0.4.0 and `@kaperkunde/mail` ≥ 0.4.0 (types only).
+Peers: `@kaperkunde/tokens` ≥ 0.6.0 and `@kaperkunde/mail` ≥ 0.4.0 (types only); `react` ^19 for `/react` only.
 
 ## The flow
 
@@ -134,9 +135,112 @@ ordinary sign-up mail.
 `importAll(entries)` backfills people already waiting, in batches of 500. It never mails and
 never grants.
 
+## Invite codes and referral links
+
+The center issues the codes and decides what they do; the app carries a code through its sign-up
+and grants its own reward. The code is just another field on `join`:
+
+```ts
+import {
+  INVITE_PARAM,
+  inviteFromSearch,
+  inviteRefusalText,
+  UNCHECKED_TEXT,
+} from "@kaperkunde/waitlist"
+
+// 1. /signup?invite=CODE: keep the code through sign-up (cookie, form field, mail verification).
+const code = inviteFromSearch(params.get(INVITE_PARAM)) // canonical, or ""
+
+// 2. At sign-up:
+const decision = await waitlist.join({
+  email,
+  externalId: user.id,
+  emailVerified: true,
+  invite: code,
+})
+if (decision.admitted) await letIn(user)
+else await hold(user)
+const invite = decision.invite // only when a code was sent
+if (invite?.status === "refused")
+  say(inviteRefusalText(invite.reason, { appName: "Study Guild" }))
+if (invite?.status === "unchecked") say(UNCHECKED_TEXT) // the center did not answer: never a local fallback
+```
+
+A code that does not work never fails the join; the person simply waits as before. `checkInvite(code,
+email?)` asks without taking a use (a "your code is good" hint on the form) and answers `null` when
+the center cannot be asked.
+
+**Referral links** (an app with a referral campaign). `waitlist.referrals` has `program()` (cached
+five minutes), `link`, `links`, `personalCode`, `setActive`, `record`, `qualify`, `stats`, `list` and
+`forget`. All but `forget` throw a `TokenCenterError` when the center cannot be reached (an
+unconfigured center is `center_unavailable`); `forget` returns `"deleted" | "absent" | "unreachable"`.
+
+```ts
+// Mount the browser side (the tokenRoutes pattern; nodeHandler in the pages router):
+const handler = referralRoutes({
+  waitlist,
+  userOf: async (request, scope) => {
+    const user = await sessionUser(request)
+    if (!user) return null // 401
+    if (!(await mayRefer(user, scope)))
+      return new Response("Not yet", { status: 403 })
+    return { id: user.id }
+  },
+})
+export const GET = handler
+export const POST = handler
+// GET /api/referrals/links?scope=…  -> { links, allowance, stats }
+// POST /api/referrals/links { scope?, label?, email? } -> { link, allowance }
+```
+
+```tsx
+const { links, allowance, ensure, invite } = useReferrals({ scope: guildId })
+<ReferralLink link={links[0]} url={`${site}/invite/${links[0].code}`} classNames={{ root: styles.link }} />
+```
+
+`ReferralLink` has no styles of its own (class names and words are props), so an app keeps its look.
+When a friend is let in without a join (Study Guild: an existing member following a link; Lore
+Spawner: an accepted friend invitation) call `waitlist.referrals.record(...)`; when they reach the
+app's milestone, `qualify(...)`. The center answers each with the outcome, and tells the app on
+qualifying with a signed `referral.qualified`, which the app grants its own credit for, once per
+`event.data.referral.id`:
+
+```ts
+export const POST = webhookRoute({
+  secret: () => process.env.TOKENS_WEBHOOK_SECRET!,
+  handlers: {
+    "waitlist.accepted": waitlist.acceptedHandler(settle),
+    "referral.qualified": waitlist.referralQualifiedHandler(async (event) => {
+      await grantReferralCredit(
+        event.data.referral,
+        event.data.credited,
+        event.data.firstForReferred,
+      )
+    }),
+    // Only for an app the center may ask to mail an admin's personal invite:
+    "invite.send": waitlist.inviteSendHandler(async (event) => {
+      await mailer.send({
+        to: event.data.email,
+        ...inviteEmail({
+          appName: "pcp.gg",
+          siteUrl,
+          code: event.data.code,
+          url: event.data.url ?? signupUrl(event.data.code),
+          expiresAt: event.data.expiresAt,
+        }),
+      })
+    }),
+  },
+})
+```
+
+Account deletion also calls `waitlist.referrals.forget(user.id)`. `importInvites({ codes, referrals,
+allowances })` backfills an app's own data once (codes first, then the referrals naming them, 500
+a call); run it with the switch still off.
+
 ## Emails
 
-`waitingListEmail` and `welcomeEmail` return everything a `mailer.send` takes but the
+`waitingListEmail`, `welcomeEmail` and `inviteEmail` return everything a `mailer.send` takes but the
 recipient: `subject`, `heading`, `paragraphs`, `cta`, `reason`. They hold the words only; the
 brand is the app's own theme.
 
@@ -144,6 +248,7 @@ brand is the app's own theme.
   happens next" paragraph, `cta` adds a button.
 - `welcomeEmail({ appName, siteUrl, name?, startUrl, startLabel?, bonusText?, code?, extra? })`:
   the button defaults to "Open <App>"; `code` is an invite code set as a bold run.
+- `inviteEmail({ appName, siteUrl, name?, code, url, expiresAt?, intro? })`: "Your <App> invite", the code as a bold run and a "Create your account" button.
 - `bonusText(bonus, unit)`: "5,000,000 lore tokens" in the app's unit, or `null` for no bonus.
 
 ## Testing

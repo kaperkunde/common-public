@@ -89,3 +89,29 @@ export const bonusText = (
   const micros = bonusMicros(bonus)
   return micros > 0 ? formatUnits(micros, unit) : null
 }
+
+/**
+ * "Your <App> invite": a personal code an admin sent. `url` is the sign-up link with the code in
+ * it; `intro` replaces the default first paragraph.
+ */
+export const inviteEmail = (
+  copy: WaitlistCopy & {
+    code: string
+    url: string
+    expiresAt?: string | null
+    intro?: EmailParagraph
+  },
+): WaitlistEmail => ({
+  subject: `Your ${copy.appName} invite`,
+  heading: "You're invited",
+  paragraphs: [
+    ...greeting(copy.name),
+    copy.intro ?? `You're invited to ${copy.appName}.`,
+    ["Your invite code is ", { strong: copy.code }, "."],
+    ...(copy.expiresAt
+      ? [`It works until ${copy.expiresAt.slice(0, 10)}.`]
+      : []),
+  ],
+  cta: { text: "Create your account", url: copy.url },
+  reason: `You're receiving this because the ${copy.appName} team invited this address.`,
+})

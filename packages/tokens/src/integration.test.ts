@@ -48,6 +48,8 @@ beforeAll(async () => {
         "autorefill.failed",
         "grant.expired",
         "waitlist.accepted",
+        "invite.send",
+        "referral.qualified",
       ].map((t) => [t, (e: WebhookEvent) => void received.push(e)]),
     ),
   })
@@ -772,5 +774,339 @@ describe("the stub's waiting list", () => {
       .renameUser("other", { to: "new-id" })
       .catch((e) => e)
     expect(isTokenError(clash, "conflict")).toBe(true)
+  })
+})
+
+describe("the stub's invite codes and referrals", () => {
+  const join = (email: string, invite?: string, externalId?: string) =>
+    center.joinWaitlist({ email, invite, externalId, emailVerified: true })
+
+  it("lets a code in once per person, keeps the count and says why one fails", async () => {
+    const made = (await control("invites", {
+      code: "straw-hats",
+      maxUses: 1,
+    })) as { codeId: string; code: string }
+    expect(made.code).toBe("STRAWHATS")
+    const check = await center.checkInvite("straw hats")
+    expect(check).toMatchObject({ ok: true, kind: "code", personal: false })
+
+    const a = await join("a@example.com", "Straw-Hats")
+    expect(a.entry).toMatchObject({
+      status: "accepted",
+      via: "invite",
+      inviteCodeId: made.codeId,
+    })
+    expect(a.invite).toMatchObject({ status: "used", kind: "code" })
+    // The same person again costs nothing.
+    const again = await join("a@example.com", "STRAWHATS")
+    expect(again.invite).toMatchObject({
+      status: "not_needed",
+      codeId: made.codeId,
+    })
+    // The only use is gone; the join itself still works.
+    const b = await join("b@example.com", "STRAWHATS")
+    expect(b.entry.status).toBe("waiting")
+    expect(b.invite).toEqual({ status: "refused", reason: "used_up" })
+    expect(await center.checkInvite("STRAWHATS")).toEqual({
+      ok: false,
+      reason: "used_up",
+    })
+    expect((await join("c@example.com", "NOPE1234")).invite).toEqual({
+      status: "refused",
+      reason: "unknown",
+    })
+    expect((await join("d@example.com")).invite).toBeUndefined()
+  })
+
+  it("locks a personal code to its address and refuses expired and withdrawn ones", async () => {
+    await control("invites", { code: "PERSONAL1", email: "me@example.com" })
+    await control("invites", {
+      code: "OLDCODE1",
+      expiresAt: "2020-01-01T00:00:00.000Z",
+    })
+    await control("invites", { code: "GONECODE", revokedAt: "2020-01-01" })
+    expect((await join("you@example.com", "PERSONAL1")).invite).toEqual({
+      status: "refused",
+      reason: "other_address",
+    })
+    expect(
+      await center.checkInvite("PERSONAL1", "me@example.com"),
+    ).toMatchObject({ ok: true, personal: true })
+    expect((await join("me@example.com", "PERSONAL1")).entry.status).toBe(
+      "accepted",
+    )
+    expect((await join("x@example.com", "OLDCODE1")).invite).toEqual({
+      status: "refused",
+      reason: "expired",
+    })
+    expect((await join("y@example.com", "GONECODE")).invite).toEqual({
+      status: "refused",
+      reason: "withdrawn",
+    })
+  })
+
+  it("makes referral links, counts the allowance, pauses and resumes a link", async () => {
+    expect(await center.referralProgram()).toBe(null)
+    await expect(center.referralLink({ userId: "u1" })).rejects.toMatchObject({
+      status: 404,
+    })
+    await control("referrals/program", {
+      allowance: 2,
+      admits: true,
+      qualifyOn: "join",
+    })
+    expect(await center.referralProgram()).toMatchObject({
+      allowance: 2,
+      admits: true,
+      qualifyOn: "join",
+    })
+    const first = await center.referralLink({
+      userId: "u1",
+      scope: "g1",
+      label: "Guild One",
+    })
+    const second = await center.referralLink({ userId: "u1", scope: "g1" })
+    expect(second.link.codeId).toBe(first.link.codeId)
+    expect(first.link).toMatchObject({
+      scope: "g1",
+      label: "Guild One",
+      active: true,
+      personal: false,
+    })
+    expect(first.allowance).toMatchObject({ allowance: 2, used: 0, left: 2 })
+    expect(await center.checkInvite(first.link.code)).toMatchObject({
+      ok: true,
+      kind: "referral",
+      ownerId: "u1",
+      scope: "g1",
+      label: "Guild One",
+    })
+
+    const friend = await join("f@example.com", first.link.code, "u2")
+    expect(friend.entry).toMatchObject({ status: "accepted", via: "referral" })
+    expect(friend.invite).toMatchObject({ status: "used", kind: "referral" })
+    expect(
+      (await join("self@example.com", first.link.code, "u1")).invite,
+    ).toEqual({ status: "refused", reason: "own_code" })
+
+    const personal = await center.referralLink({
+      userId: "u1",
+      email: "p@example.com",
+    })
+    expect(personal.link).toMatchObject({
+      personal: true,
+      email: "p@example.com",
+    })
+    expect(personal.allowance).toMatchObject({ used: 2, left: 0 })
+    expect((await join("g@example.com", first.link.code, "u3")).invite).toEqual(
+      { status: "refused", reason: "no_allowance" },
+    )
+    await expect(
+      center.referralLink({ userId: "u1", email: "q@example.com" }),
+    ).rejects.toMatchObject({ status: 409 })
+    await control("referrals/allowance", { userId: "u1", allowance: null })
+    expect((await center.referralLinks("u1")).allowance).toMatchObject({
+      allowance: null,
+      left: null,
+    })
+
+    expect(
+      await center.setReferralLinkActive({
+        userId: "u1",
+        scope: "g1",
+        active: false,
+      }),
+    ).toEqual({ changed: 1 })
+    expect((await join("h@example.com", first.link.code, "u4")).invite).toEqual(
+      {
+        status: "refused",
+        reason: "withdrawn",
+      },
+    )
+    await center.setReferralLinkActive({ userId: "u1", active: true })
+    expect(
+      (await join("h@example.com", first.link.code, "u4")).invite,
+    ).toMatchObject({ status: "used" })
+    expect(await center.referralStats("u1", "g1")).toMatchObject({ joined: 2 })
+  })
+
+  it("qualifies on the join with a monthly cap, and tells the app", async () => {
+    await control("referrals/program", {
+      allowance: null,
+      admits: true,
+      qualifyOn: "join",
+      creditCapPerMonth: 1,
+    })
+    const { link } = await center.referralLink({ userId: "r1" })
+    await join("a@example.com", link.code, "f1")
+    await join("b@example.com", link.code, "f2")
+    await until(
+      () =>
+        received.filter((e) => e.type === "referral.qualified").length === 2,
+    )
+    const events = received.filter((e) => e.type === "referral.qualified")
+    expect(events.map((e) => e.data)).toMatchObject([
+      { credited: true, firstForReferred: true },
+      { credited: false, firstForReferred: true },
+    ])
+    expect(await center.referralStats("r1")).toEqual({
+      joined: 2,
+      qualified: 2,
+      credited: 1,
+    })
+  })
+
+  it("records a referral without a join, qualifies on the app's word and forgets a person", async () => {
+    await control("referrals/program", {
+      allowance: 5,
+      admits: true,
+      qualifyOn: "app",
+      creditCapPerMonth: 10,
+    })
+    const { link } = await center.referralLink({ userId: "r1", scope: "s1" })
+    const code = await center.recordReferral({
+      code: link.code,
+      referredId: "f1",
+    })
+    expect(code).toMatchObject({
+      outcome: { status: "used", kind: "referral" },
+      referral: {
+        referrerId: "r1",
+        referredId: "f1",
+        status: "joined",
+        scope: "s1",
+      },
+      admitted: false,
+    })
+    expect(
+      (await center.recordReferral({ code: link.code, referredId: "f1" }))
+        .outcome.status,
+    ).toBe("not_needed")
+    const friend = await center.recordReferral({
+      referrerId: "r1",
+      referredId: "f2",
+      scope: "s2",
+      email: "f2@example.com",
+      emailVerified: true,
+      admit: { via: "friend" },
+    })
+    expect(friend).toMatchObject({
+      outcome: { status: "used" },
+      admitted: true,
+      entry: { status: "accepted", via: "friend" },
+    })
+    expect(
+      (await center.recordReferral({ referrerId: "f9", referredId: "f9" }))
+        .outcome,
+    ).toEqual({ status: "refused", reason: "own_code" })
+
+    expect(
+      (await center.qualifyReferrals({ referredId: "f1", scopes: ["other"] }))
+        .referrals,
+    ).toEqual([])
+    const done = await center.qualifyReferrals({
+      referredId: "f1",
+      scopes: ["s1"],
+    })
+    expect(done.referrals[0]).toMatchObject({
+      status: "qualified",
+      credited: true,
+      firstForReferred: true,
+    })
+    await until(() => received.some((e) => e.type === "referral.qualified"))
+    expect(
+      (await center.listReferrals({ referrerId: "r1", status: "qualified" }))
+        .referrals,
+    ).toHaveLength(1)
+    expect(
+      (await center.listReferrals({ referredId: "f2" })).referrals,
+    ).toHaveLength(1)
+
+    // Forgetting a friend drops what they received; forgetting the referrer nulls those they made.
+    expect(await center.forgetReferrals("f1")).toEqual({
+      links: 0,
+      received: 1,
+      made: 0,
+    })
+    expect(await center.forgetReferrals("r1")).toEqual({
+      links: 1,
+      received: 0,
+      made: 1,
+    })
+    expect(
+      (await center.listReferrals({ referredId: "f2" })).referrals[0],
+    ).toMatchObject({ referrerId: null })
+  })
+
+  it("imports codes, referrals and allowances twice without doubling", async () => {
+    const request = {
+      codes: [
+        {
+          code: "Imported-One",
+          maxUses: 5,
+          uses: 2,
+          redemptions: [{ email: "a@example.com", redeemedAt: "2026-01-01" }],
+        },
+        {
+          code: "aB3dEfGhJkMn",
+          maxUses: null,
+          uses: 0,
+          owner: { userId: "o1", scope: "g1", label: "G" },
+        },
+      ],
+      referrals: [
+        {
+          referrerId: "o1",
+          referredId: "f1",
+          scope: "g1",
+          via: "link",
+          joinedAt: "2026-01-02",
+          qualifiedAt: "2026-01-03",
+          credited: true,
+        },
+      ],
+      allowances: [{ userId: "o1", allowance: null }],
+    }
+    const first = await center.importInvites(request)
+    expect(first).toMatchObject({
+      created: 2,
+      referrals: 1,
+      allowances: 1,
+      refused: [],
+    })
+    const second = await center.importInvites(request)
+    expect(second).toMatchObject({ created: 0, updated: 2, referrals: 0 })
+    // Lookup is by canonical form, so a mixed-case link still works.
+    expect(await center.checkInvite("ab3defghjkmn")).toMatchObject({
+      ok: true,
+      ownerId: "o1",
+    })
+    expect((await center.referralLinks("o1", "g1")).links).toHaveLength(1)
+    expect(await center.referralStats("o1")).toMatchObject({
+      joined: 1,
+      qualified: 1,
+      credited: 1,
+    })
+    // The same canonical code in another campaign is refused and reported.
+    const clash = await center.importInvites({
+      codes: [{ code: "IMPORTED-ONE", campaign: "Other", maxUses: 1, uses: 0 }],
+    })
+    expect(clash.refused).toEqual([
+      { code: "IMPORTED-ONE", reason: "canonical collision" },
+    ])
+  })
+
+  it("sends invite.send for a personal code when the admin asks", async () => {
+    const made = (await control("invites", {
+      code: "SENDME12",
+      email: "to@example.com",
+    })) as { codeId: string }
+    await control("invites/send", { codeId: made.codeId })
+    await until(() => received.some((e) => e.type === "invite.send"))
+    expect(received.find((e) => e.type === "invite.send")?.data).toMatchObject({
+      codeId: made.codeId,
+      code: "SENDME12",
+      email: "to@example.com",
+    })
   })
 })

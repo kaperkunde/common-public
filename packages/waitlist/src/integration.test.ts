@@ -23,6 +23,8 @@ const app = {
   people: new Map<string, { held: boolean; welcomed: boolean }>(),
   waitingMails: [] as string[],
   welcomes: [] as { to: string; bonus: number }[],
+  qualified: [] as string[],
+  invites: [] as string[],
 }
 
 const settleHooks: Settle = {
@@ -68,7 +70,15 @@ const until = async (check: () => boolean) => {
 beforeAll(async () => {
   const route = webhookRoute({
     secret: SECRET,
-    handlers: { "waitlist.accepted": waitlist().acceptedHandler(settleHooks) },
+    handlers: {
+      "waitlist.accepted": waitlist().acceptedHandler(settleHooks),
+      "referral.qualified": waitlist().referralQualifiedHandler((event) => {
+        app.qualified.push(event.data.referral.id)
+      }),
+      "invite.send": waitlist().inviteSendHandler((event) => {
+        app.invites.push(event.data.email)
+      }),
+    },
   })
   hookServer = createServer(nodeHandler(route))
   await new Promise<void>((ok) => hookServer.listen(0, ok))
@@ -142,5 +152,112 @@ describe("a waiting list against the stub", () => {
     } finally {
       await control("mode", { down: false })
     }
+  })
+})
+
+describe("invite codes and referrals against the stub", () => {
+  it("lets a code in at join, and says what the center said when it does not", async () => {
+    const list = waitlist()
+    const made = (await control("invites", {
+      code: "STRAWHATS",
+      maxUses: 1,
+    })) as {
+      code: string
+    }
+    expect(made.code).toBe("STRAWHATS")
+    expect(await list.checkInvite("strawhats", "a@example.com")).toMatchObject({
+      ok: true,
+    })
+    const first = await list.join({
+      email: "a@example.com",
+      externalId: "auth_a",
+      invite: "strawhats",
+    })
+    expect(first).toMatchObject({
+      admitted: true,
+      via: "invite",
+      invite: { status: "used", kind: "code" },
+    })
+    expect(app.waitingMails).not.toContain("a@example.com")
+    const second = await list.join({
+      email: "b@example.com",
+      externalId: "auth_b",
+      invite: "STRAWHATS",
+    })
+    expect(second).toMatchObject({
+      admitted: false,
+      status: "waiting",
+      invite: { status: "refused", reason: "used_up" },
+    })
+  })
+
+  it("is unchecked while the center is down", async () => {
+    await control("mode", { down: true })
+    try {
+      expect(
+        (await waitlist().join({ email: "d@example.com", invite: "X123" }))
+          .invite,
+      ).toEqual({ status: "unchecked" })
+      expect(await waitlist().checkInvite("X123")).toBeNull()
+    } finally {
+      await control("mode", { down: false })
+    }
+  })
+
+  it("makes referral links, qualifies and hears referral.qualified", async () => {
+    const list = waitlist()
+    await control("referrals/program", {
+      allowance: 5,
+      admits: true,
+      qualifyOn: "app",
+      creditCapPerMonth: 10,
+    })
+    expect(await list.referrals.program()).toMatchObject({ allowance: 5 })
+    const { link } = await list.referrals.link({
+      userId: "auth_owner",
+      scope: "g1",
+      label: "Guild",
+    })
+    const joined = await list.join({
+      email: "f@example.com",
+      externalId: "auth_f",
+      invite: link.code,
+    })
+    expect(joined).toMatchObject({
+      admitted: true,
+      via: "referral",
+      invite: { status: "used", kind: "referral" },
+    })
+    const done = await list.referrals.qualify({
+      referredId: "auth_f",
+      scopes: ["g1"],
+    })
+    expect(done.referrals).toHaveLength(1)
+    await until(() => app.qualified.includes(done.referrals[0]!.id))
+    expect(
+      await list.referrals.stats({ userId: "auth_owner", scope: "g1" }),
+    ).toEqual({ joined: 1, qualified: 1, credited: 1 })
+    expect(
+      await list.referrals.setActive({ userId: "auth_owner", active: false }),
+    ).toBe(1)
+    expect(await list.referrals.forget("auth_owner")).toBe("deleted")
+    expect((await list.referrals.links("auth_owner")).links).toEqual([])
+  })
+
+  it("imports invites through the center", async () => {
+    const total = await waitlist().importInvites({
+      codes: [{ code: "OLDCODE12", maxUses: 3, uses: 1 }],
+      allowances: [{ userId: "auth_x", allowance: 2 }],
+    })
+    expect(total).toMatchObject({ created: 1, allowances: 1, refused: [] })
+  })
+
+  it("asks the app to mail a personal invite", async () => {
+    const made = (await control("invites", {
+      code: "PERSONAL9",
+      email: "to@example.com",
+    })) as { codeId: string }
+    await control("invites/send", { codeId: made.codeId })
+    await until(() => app.invites.includes("to@example.com"))
   })
 })

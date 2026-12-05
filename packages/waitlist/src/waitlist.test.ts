@@ -26,6 +26,7 @@ const entry = (patch: Partial<WaitlistEntry> = {}): WaitlistEntry => ({
   joinedAt: "2026-12-01T00:00:00.000Z",
   decidedAt: null,
   bonus: [],
+  inviteCodeId: null,
   ...patch,
 })
 
@@ -187,6 +188,33 @@ const fakeCenter = (patch: Partial<WaitlistCenter> = {}): WaitlistCenter => ({
     entries: [],
   })),
   deleteWaitlistEntry: vi.fn(async () => undefined),
+  checkInvite: vi.fn(async () => ({
+    ok: false as const,
+    reason: "unknown" as const,
+  })),
+  importInvites: vi.fn(async (r) => ({
+    campaigns: 0,
+    created: r.codes?.length ?? 0,
+    joined: 0,
+    updated: 0,
+    redemptions: 0,
+    referrals: r.referrals?.length ?? 0,
+    allowances: r.allowances?.length ?? 0,
+    refused: [],
+  })),
+  referralProgram: vi.fn(async () => null),
+  referralLinks: vi.fn(async () => ({ links: [], allowance: null })),
+  referralLink: vi.fn(async () => {
+    throw new Error("not used")
+  }),
+  setReferralLinkActive: vi.fn(async () => ({ changed: 0 })),
+  recordReferral: vi.fn(async () => {
+    throw new Error("not used")
+  }),
+  qualifyReferrals: vi.fn(async () => ({ referrals: [] })),
+  listReferrals: vi.fn(async () => ({ referrals: [], next: null })),
+  referralStats: vi.fn(async () => ({ joined: 0, qualified: 0, credited: 0 })),
+  forgetReferrals: vi.fn(async () => ({ links: 0, received: 0, made: 0 })),
   ...patch,
 })
 

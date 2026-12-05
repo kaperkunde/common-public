@@ -1,7 +1,7 @@
 {
   "name": "@kaperkunde/waitlist",
   "version": "0.2.0",
-  "description": "The app's side of a beta waiting list kept by the Token Center: join, bypass reports, the acceptance webhook, the self-heal and the two branded emails.",
+  "description": "The app's side of a beta waiting list kept by the Token Center: join, bypass reports, invite codes and referral links, the acceptance webhook, the self-heal and the branded emails.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -31,23 +31,39 @@
       "types": "./dist/server.d.mts",
       "import": "./dist/server.mjs",
       "default": "./dist/server.mjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.mts",
+      "import": "./dist/react.mjs",
+      "default": "./dist/react.mjs"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/emails.ts src/server.ts --format esm --dts --clean",
+    "build": "tsdown",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
     "@kaperkunde/mail": ">=0.4.1",
-    "@kaperkunde/tokens": ">=0.5.0"
+    "@kaperkunde/tokens": ">=0.6.0",
+    "react": "^19.0.0"
   },
   "devDependencies": {
     "@kaperkunde/mail": "workspace:*",
     "@kaperkunde/tokens": "workspace:*",
-    "nodemailer": "10.3.1"
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "happy-dom": "21.0.4",
+    "nodemailer": "10.3.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "publishConfig": {
     "access": "public",
     "provenance": true
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

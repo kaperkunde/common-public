@@ -22,10 +22,13 @@ import type {
   CheckoutSession,
   HeaderCharge,
   HistoryPage,
+  ImportInvitesRequest,
+  ImportInvitesResponse,
   ImportWaitlistRequest,
   ImportWaitlistResponse,
   JoinWaitlistRequest,
   JoinWaitlistResponse,
+  InviteCheck,
   ModelInfo,
   OwnEndpoint,
   OwnEndpointInput,
@@ -33,8 +36,20 @@ import type {
   OwnEndpointTest,
   Purchase,
   PurchasesPage,
+  QualifyReferralsRequest,
+  QualifyReferralsResponse,
+  RecordReferralRequest,
+  RecordReferralResponse,
   Refund,
   RefundRequest,
+  ReferralLinkActiveRequest,
+  ReferralLinkRequest,
+  ReferralLinkResponse,
+  ReferralPage,
+  ReferralProgram,
+  ReferralStats,
+  ReferralAllowanceView,
+  ReferralLink,
   RenameUserRequest,
   RenameUserResponse,
   RouteDecision,
@@ -56,6 +71,16 @@ export type TokenCenterOptions = {
   fetch?: typeof fetch
   /** Per request; default 10 s. A `wait` on a call lengthens that request's. */
   timeoutMs?: number
+}
+
+export type ReferralsQuery = {
+  referrerId?: string
+  referredId?: string
+  scope?: string
+  status?: "joined" | "qualified"
+  /** 1..200, default 50. */
+  limit?: number
+  cursor?: string
 }
 
 export type CallsFilter = CallsQuery & { userId?: string }
@@ -277,6 +302,69 @@ export function createTokenCenter(options: TokenCenterOptions) {
         body: request,
         timeoutMs: defaultTimeout + 20_000,
       }),
+
+    // --- invite codes and referrals
+    /** Would this code let this address in now? Takes no use. */
+    checkInvite: (code: string, email?: string | null) => {
+      if (!code) throw new Error("checkInvite: a code is required.")
+      return json<InviteCheck>("GET", "/api/v1/invites/check", {
+        query: { code, email },
+      })
+    },
+    /** The app's own codes and referral history, once (up to 500 codes a call); idempotent. */
+    importInvites: (request: ImportInvitesRequest) =>
+      json<ImportInvitesResponse>("POST", "/api/v1/invites/import", {
+        body: request,
+        timeoutMs: defaultTimeout + 20_000,
+      }),
+    /** The app's issuing referral program, or `null` when it has none. */
+    referralProgram: () =>
+      json<ReferralProgram | null>("GET", "/api/v1/referrals/program"),
+    /** A user's links (optionally in one scope) and their allowance (`null` without a program). */
+    referralLinks: (userId: string, scope?: string | null) => {
+      if (!userId) throw new Error("userId is required.")
+      return json<{
+        links: ReferralLink[]
+        allowance: ReferralAllowanceView | null
+      }>("GET", "/api/v1/referrals/links", { query: { userId, scope } })
+    },
+    /** The user's link (made if missing), or with `email` a one-use code taken from the allowance. */
+    referralLink: (request: ReferralLinkRequest) =>
+      json<ReferralLinkResponse>("POST", "/api/v1/referrals/links", {
+        body: request,
+      }),
+    /** Pause or resume a user's link(s). */
+    setReferralLinkActive: (request: ReferralLinkActiveRequest) =>
+      json<{ changed: number }>("POST", "/api/v1/referrals/links/active", {
+        body: request,
+      }),
+    /** A referral outside a join: by `code` or by `referrerId`; with `admit`, accept the friend too. */
+    recordReferral: (request: RecordReferralRequest) =>
+      json<RecordReferralResponse>("POST", "/api/v1/referrals", {
+        body: request,
+      }),
+    /** The friend reached the app's milestone. */
+    qualifyReferrals: (request: QualifyReferralsRequest) =>
+      json<QualifyReferralsResponse>("POST", "/api/v1/referrals/qualify", {
+        body: request,
+      }),
+    listReferrals: (query: ReferralsQuery = {}) =>
+      json<ReferralPage>("GET", "/api/v1/referrals", { query }),
+    /** What a user's referrals came to, as the referrer. */
+    referralStats: (userId: string, scope?: string | null) => {
+      if (!userId) throw new Error("userId is required.")
+      return json<ReferralStats>("GET", "/api/v1/referrals/stats", {
+        query: { userId, scope },
+      })
+    },
+    /** Account deletion: their links and personal codes go, referrals they received go, those they made are anonymised. */
+    forgetReferrals: (userId: string) => {
+      if (!userId) throw new Error("userId is required.")
+      return json<{ links: number; received: number; made: number }>(
+        "DELETE",
+        `/api/v1/referrals/users/${encodeURIComponent(userId)}`,
+      )
+    },
 
     // --- calls (the ledger)
     calls: (userId: string, query: CallsQuery = {}) =>
