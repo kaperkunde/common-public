@@ -12,12 +12,21 @@ afterAll(() => stub.close())
 const call = (path: string, init: RequestInit = {}) =>
   fetch(`${stub.url}${path}`, {
     ...init,
-    headers: { authorization: "Bearer app_key", "content-type": "application/json" },
+    headers: {
+      authorization: "Bearer app_key",
+      "content-type": "application/json",
+    },
   })
 
 describe("the stub's statistics routes", () => {
   it("accepts events, drops invalid ones and repeated ids, and shows what arrived", async () => {
-    const event = { id: "e1", host: "plek.je", kind: "pageview", path: "/", visitor: "ab" }
+    const event = {
+      id: "e1",
+      host: "plek.je",
+      kind: "pageview",
+      path: "/",
+      visitor: "ab",
+    }
     const res = await call("/api/v1/stats/events", {
       method: "POST",
       body: JSON.stringify({ events: [event, event, { nonsense: true }] }),
@@ -40,7 +49,9 @@ describe("the stub's statistics routes", () => {
       method: "PUT",
       body: JSON.stringify({ funnels }),
     })
-    expect(((await put.json()) as { funnels: unknown[] }).funnels).toEqual(funnels)
+    expect(((await put.json()) as { funnels: unknown[] }).funnels).toEqual(
+      funnels,
+    )
     const got = await call("/api/v1/stats/config")
     expect(((await got.json()) as { pages: unknown }).pages).toEqual({
       home: [],

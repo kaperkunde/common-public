@@ -2474,8 +2474,7 @@ export function startStub(options = {}) {
       Object.assign(state.mode, body)
       return json(res, 200, state.mode)
     }
-    if (url.pathname === "/stub/stats")
-      return json(res, 200, state.stats)
+    if (url.pathname === "/stub/stats") return json(res, 200, state.stats)
     if (url.pathname === "/stub/state")
       return json(res, 200, {
         users: [...state.users.values()].map((u) => balance(u)),
