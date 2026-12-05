@@ -322,6 +322,48 @@ await center.deleteWaitlistEntry({ externalId }) // forget it (404 -> TokenCente
   true when the app's welcome mail names it, so skip your own notice then.
 - **Rejected** sends nothing; the app keeps holding. Accepting later is allowed.
 
+## Invite codes and referrals
+
+A center can issue invite codes and referral links for an app and count what they bring in. The
+code rules are the center's (canonical form, one use per person, caps, expiry, allowances);
+the app carries the code through its sign-up and grants its own reward.
+[`@kaperkunde/waitlist`](../waitlist) is the flow built on these calls.
+
+```ts
+// Redeeming is a waiting-list join: the code never fails it, the answer says what it did.
+const { entry, invite } = await center.joinWaitlist({
+  email,
+  externalId,
+  invite: code,
+})
+// invite: { status: "used" | "not_needed" | "refused", … }  (a refusal has `reason`)
+await center.checkInvite(code, email) // InviteCheck: would it work now? takes no use
+await center.importInvites({ codes, referrals, allowances }) // up to 500 codes; once; idempotent
+
+// Referrals (an app with a referral campaign):
+await center.referralProgram() // ReferralProgram | null
+await center.referralLink({ userId, scope, label }) // the user's link, made if missing
+await center.referralLink({ userId, email }) // a one-use code from their allowance
+await center.referralLinks(userId, scope) // { links, allowance }
+await center.setReferralLinkActive({ userId, scope, active: false }) // pause / resume
+await center.recordReferral({ code, referredId }) // or { referrerId, referredId, admit: { via } }
+await center.qualifyReferrals({ referredId, scopes }) // the friend reached the app's milestone
+await center.listReferrals({ referrerId }) // { referrals, next }
+await center.referralStats(userId, scope) // { joined, qualified, credited }
+await center.forgetReferrals(userId) // account deletion: { links, received, made }
+```
+
+- A code a person already used, or one that does not work, never fails a join; `invite` says why
+  (`unknown`, `expired`, `used_up`, `withdrawn`, `other_address`, `own_code`, `no_allowance`).
+- Webhooks: `invite.send` (the admin asked the app to mail a personal invite, only for apps with
+  that switched on), `referral.qualified` (dedupe on `data.referral.id`), `waitlist.accepted`
+  may carry `data.invite`, and `grant.received.data.referral` marks a referral bonus.
+- The stub keeps codes, campaigns, links and referrals in memory. Controls: `POST /stub/invites
+{code?, maxUses?, email?, campaign?, expiresAt?, revokedAt?}`, `POST /stub/referrals/program
+{allowance, admits, qualifyOn, creditCapPerMonth}`, `POST /stub/referrals/allowance {userId,
+allowance}` and `POST /stub/invites/send {codeId}` (a signed `invite.send`); qualifying sends a
+  signed `referral.qualified`.
+
 ## Stable user ids
 
 `center.renameUser(userId, { to, email? })` re-keys one of the app's users:

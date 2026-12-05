@@ -836,6 +836,8 @@ export type GrantReceivedEvent = WebhookEnvelope<
      * only then.
      */
     waitlist?: { entryId: string; via: WaitlistVia; welcomeMail: boolean }
+    /** Present only on a referral bonus: which redemption it is for, and on whose side. */
+    referral?: { redemptionId: string; role: "referrer" | "referred" }
     balance: BalanceSummary
   }
 >
@@ -909,6 +911,8 @@ export type WebhookEvent =
   | AutoRefillFailedEvent
   | GrantExpiredEvent
   | WaitlistAcceptedEvent
+  | InviteSendEvent
+  | ReferralQualifiedEvent
 export type WebhookEventType = WebhookEvent["type"]
 
 export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = [
@@ -921,6 +925,8 @@ export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = [
   "autorefill.failed",
   "grant.expired",
   "waitlist.accepted",
+  "invite.send",
+  "referral.qualified",
 ]
 
 /** Retry schedule after a non-2xx or a timeout (10 s): then the delivery is dead (admin may replay). */
@@ -974,6 +980,8 @@ export type WaitlistEntry = {
   /** When it was accepted or rejected. */
   decidedAt: IsoTime | null
   bonus: WaitlistBonus[]
+  /** The invite code that brought the entry in, if one did. */
+  inviteCodeId: string | null
 }
 
 export type JoinWaitlistRequest = {
@@ -991,11 +999,15 @@ export type JoinWaitlistRequest = {
    * told; no webhook back.
    */
   admitted?: { via: string } | null
+  /** An invite code or referral link's code; never fails the join (the answer says what it did). */
+  invite?: string | null
 }
 export type JoinWaitlistResponse = {
   entry: WaitlistEntry
   /** True only on the request that created the entry: the one that should mail the applicant. */
   created: boolean
+  /** Only when the request carried `invite`. */
+  invite?: InviteOutcome
 }
 
 export type WaitlistQuery = {
@@ -1029,6 +1041,8 @@ export type WaitlistAcceptedEvent = WebhookEnvelope<
     entry: WaitlistEntry
     /** The bonus as decided (each grant follows as its own `grant.received`). */
     bonus: WaitlistBonus[]
+    /** Only for an app with `inviteOnAccept`: the personal invite the acceptance carries. */
+    invite?: { code: string; url: string | null; expiresAt: IsoTime }
   }
 >
 
@@ -1054,3 +1068,234 @@ export type RenameUserResponse = {
   /** Other users of this app with that verified email (not aliases of `to`): candidates for the admin to merge. */
   sameEmail: string[]
 }
+
+// ---------------------------------------------------------------------------------------------
+// Invite codes and referrals (CHANGES 54-62, added 2026-12)
+// ---------------------------------------------------------------------------------------------
+
+/** Why a code (or a referrer) did not bring this person in. */
+export const INVITE_REFUSALS = [
+  "unknown", // no such code, or not valid in this app
+  "expired", // the code, its app row, or its campaign has ended
+  "used_up",
+  "withdrawn", // revoked, archived campaign, or a paused referral link
+  "other_address", // a personal code for another address
+  "own_code", // a referral to oneself
+  "no_allowance", // the referrer has no invites left
+] as const
+export type InviteRefusal = (typeof INVITE_REFUSALS)[number]
+export type InviteKind = "code" | "referral"
+
+/** What a join's (or a referral's) code did. */
+export type InviteOutcome =
+  | {
+      status: "used"
+      codeId: string | null
+      campaignId: string
+      kind: InviteKind
+      redemptionId: string
+    }
+  | { status: "not_needed"; codeId: string | null; campaignId: string } // already in by it; no use taken
+  | { status: "refused"; reason: InviteRefusal }
+
+// JoinWaitlistRequest gains:   invite?: string | null       (never fails the join)
+// JoinWaitlistResponse gains:  invite?: InviteOutcome         (only when the request carried `invite`)
+// WaitlistEntry gains:         inviteCodeId: string | null
+// GrantReceivedEvent.data gains: referral?: { redemptionId: string; role: "referrer" | "referred" }
+
+/** GET /api/v1/invites/check?code=&email= : would this code let this address in now? Takes no use. */
+export type InviteCheck =
+  | {
+      ok: true
+      kind: InviteKind
+      personal: boolean
+      expiresAt: IsoTime | null
+      /** Referral links: who gives it, and the app's scope and label (SG: the guild). */
+      ownerId: string | null
+      scope: string | null
+      label: string | null
+    }
+  | { ok: false; reason: InviteRefusal }
+
+export type Referral = {
+  id: string // "rd_…"
+  campaignId: string
+  codeId: string | null
+  referrerId: string | null // null once the referrer was forgotten
+  referredId: string | null
+  scope: string | null
+  via: string
+  status: "joined" | "qualified"
+  credited: boolean | null
+  firstForReferred: boolean
+  joinedAt: IsoTime
+  qualifiedAt: IsoTime | null
+}
+
+export type ReferralLink = {
+  codeId: string
+  code: string // as shown
+  url: string | null // from the campaign's or app's template; null when neither is set
+  scope: string | null
+  label: string | null
+  personal: boolean // a one-use code for `email`
+  email: string | null // personal codes, until used
+  active: boolean
+  expiresAt: IsoTime | null
+  createdAt: IsoTime
+}
+
+export type ReferralAllowanceView = {
+  campaignId: string
+  /** null = unlimited. */
+  allowance: number | null
+  used: number
+  /** null = unlimited. */
+  left: number | null
+}
+
+export type ReferralStats = {
+  joined: number
+  qualified: number
+  credited: number
+}
+
+export type ReferralProgram = {
+  campaignId: string
+  name: string
+  allowance: number | null
+  admits: boolean
+  qualifyOn: "join" | "app"
+  creditCapPerMonth: number | null
+  bonus: { referrer: WaitlistBonus[]; referred: WaitlistBonus[] } // grantId/expiresAt null here
+}
+
+/** POST /api/v1/referrals/links : the user's link (made if missing), or a personal code with `email`. */
+export type ReferralLinkRequest = {
+  userId: string
+  scope?: string | null
+  label?: string | null
+  /** A one-use code for this address, taken from the allowance. */
+  email?: string | null
+}
+export type ReferralLinkResponse = {
+  link: ReferralLink
+  allowance: ReferralAllowanceView
+}
+
+/** POST /api/v1/referrals/links/active : pause or resume a user's link(s) (SG: left / rejoined a guild). */
+export type ReferralLinkActiveRequest = {
+  userId: string
+  scope?: string | null
+  active: boolean
+}
+
+/**
+ * POST /api/v1/referrals : a referral without a waiting-list join's code path: by `code` (an
+ * existing user following a link) or by `referrerId` (LS: a friend invitation accepted). With
+ * `admit`, the friend's waiting-list entry is accepted with that via when the referrer's allowance
+ * allows (needs `email`).
+ */
+export type RecordReferralRequest = {
+  code?: string | null
+  referrerId?: string | null
+  referredId: string
+  scope?: string | null
+  email?: string | null
+  emailVerified?: boolean
+  displayName?: string | null
+  admit?: { via: string } | null
+}
+export type RecordReferralResponse = {
+  outcome: InviteOutcome
+  referral: Referral | null
+  admitted: boolean
+  entry: WaitlistEntry | null
+}
+
+/** POST /api/v1/referrals/qualify : the friend reached the app's milestone (qualifyOn "app"). */
+export type QualifyReferralsRequest = {
+  referredId: string
+  /** Only referrals in these scopes qualify (SG: the guilds they are still in); absent = all. */
+  scopes?: string[] | null
+}
+export type QualifyReferralsResponse = { referrals: Referral[] }
+
+/** GET /api/v1/referrals?referrerId=|referredId=&scope=&status=&limit=&cursor= */
+export type ReferralPage = { referrals: Referral[]; next: string | null }
+
+/** POST /api/v1/invites/import (app key, <= 500 codes a call): the app's own data, once; idempotent. */
+export type ImportInvitesRequest = {
+  codes?: {
+    code: string
+    /** Campaign name; made (kind codes) if missing. Default "Imported from <App>". */
+    campaign?: string | null
+    note?: string | null
+    email?: string | null
+    maxUses: number | null // null = unlimited (referral links)
+    uses: number
+    expiresAt?: IsoTime | null
+    revokedAt?: IsoTime | null
+    createdAt?: IsoTime | null
+    /** A referral link: whose, in the app's referral campaign. */
+    owner?: {
+      userId: string
+      scope?: string | null
+      label?: string | null
+      active?: boolean
+    } | null
+    redemptions?: {
+      externalId?: string | null
+      email?: string | null
+      redeemedAt: IsoTime
+    }[]
+  }[]
+  /** Referral history (SG guild_referral; LS friends let in by an inviteBeta inviter). */
+  referrals?: {
+    code?: string | null
+    referrerId: string | null
+    referredId: string
+    scope?: string | null
+    via: string
+    joinedAt: IsoTime
+    qualifiedAt?: IsoTime | null
+    credited?: boolean | null
+  }[]
+  /** Per-user allowances (LS inviteBeta users: null = unlimited). */
+  allowances?: { userId: string; allowance: number | null }[]
+}
+export type ImportInvitesResponse = {
+  campaigns: number
+  created: number
+  joined: number
+  updated: number
+  redemptions: number
+  referrals: number
+  allowances: number
+  /** Codes refused (canonical collision, personal clash), by code text. */
+  refused: { code: string; reason: string }[]
+}
+
+/** The admin asked the app to mail a personal invite (only apps with inviteMail). */
+export type InviteSendEvent = WebhookEnvelope<
+  "invite.send",
+  {
+    codeId: string
+    code: string
+    email: string
+    url: string | null
+    expiresAt: IsoTime | null
+    campaignId: string
+    note: string | null
+  }
+>
+
+/** A referral qualified (qualifyOn "join": at the join). The app grants its own credit, deduped on `referral.id`. */
+export type ReferralQualifiedEvent = WebhookEnvelope<
+  "referral.qualified",
+  { referral: Referral; credited: boolean; firstForReferred: boolean }
+>
+
+// WaitlistAcceptedEvent.data gains (App.inviteOnAccept only):
+//   invite?: { code: string; url: string | null; expiresAt: IsoTime }
+// WebhookEvent gains InviteSendEvent, ReferralQualifiedEvent; WEBHOOK_EVENT_TYPES gains both.

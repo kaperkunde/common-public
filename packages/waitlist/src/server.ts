@@ -1,12 +1,31 @@
-import type {
-  GrantReceivedEvent,
-  ImportWaitlistRequest,
-  JoinWaitlistRequest,
-  WaitlistEntry,
+import {
+  centerUnavailable,
+  isTokenError,
+  type GrantReceivedEvent,
+  type ImportInvitesRequest,
+  type ImportInvitesResponse,
+  type ImportWaitlistRequest,
+  type InviteCheck,
+  type JoinWaitlistRequest,
+  type QualifyReferralsRequest,
+  type QualifyReferralsResponse,
+  type RecordReferralRequest,
+  type RecordReferralResponse,
+  type ReferralAllowanceView,
+  type ReferralLink,
+  type ReferralLinkResponse,
+  type ReferralPage,
+  type ReferralProgram,
+  type ReferralStats,
+  type WaitlistEntry,
 } from "@kaperkunde/tokens"
-import type { TokenCenter, WebhookHandlers } from "@kaperkunde/tokens/server"
+import type {
+  ReferralsQuery,
+  TokenCenter,
+  WebhookHandlers,
+} from "@kaperkunde/tokens/server"
 
-import { decisionOf, type WaitlistDecision } from "./index"
+import { decisionOf, type JoinDecision, type WaitlistDecision } from "./index"
 
 export type WaitlistCenter = Pick<
   TokenCenter,
@@ -14,6 +33,17 @@ export type WaitlistCenter = Pick<
   | "findWaitlistEntry"
   | "importWaitlist"
   | "deleteWaitlistEntry"
+  | "checkInvite"
+  | "importInvites"
+  | "referralProgram"
+  | "referralLinks"
+  | "referralLink"
+  | "setReferralLinkActive"
+  | "recordReferral"
+  | "qualifyReferrals"
+  | "listReferrals"
+  | "referralStats"
+  | "forgetReferrals"
 >
 
 export type WaitlistOptions = {
@@ -41,6 +71,7 @@ export type Settle = {
 }
 
 const IMPORT_BATCH = 500
+const PROGRAM_TTL_MS = 5 * 60 * 1000
 
 class Timeout extends Error {}
 
@@ -82,19 +113,128 @@ export const createWaitlist = (options: WaitlistOptions) => {
     return "welcomed"
   }
 
+  const need = (): WaitlistCenter => {
+    const center = options.center()
+    if (!center)
+      throw centerUnavailable(undefined, "No token center is configured.")
+    return center
+  }
+
+  const bounded = <T>(work: Promise<T>): Promise<T> =>
+    within(work, timeoutMs).catch((error: unknown) => {
+      throw error instanceof Timeout
+        ? centerUnavailable(error, error.message)
+        : error
+    })
+
+  let program: { at: number; value: ReferralProgram | null } | null = null
+
+  const referrals = {
+    /** The app's issuing referral program (`null` when it has none), kept five minutes in this process. */
+    async program(): Promise<ReferralProgram | null> {
+      if (program && Date.now() - program.at < PROGRAM_TTL_MS)
+        return program.value
+      const value = await bounded(need().referralProgram())
+      program = { at: Date.now(), value }
+      return value
+    },
+    /** A user's link in `scope` (made if missing) and their allowance. */
+    async link(input: {
+      userId: string
+      scope?: string | null
+      label?: string | null
+    }): Promise<ReferralLinkResponse> {
+      return bounded(need().referralLink(input))
+    },
+    /** A user's links (all scopes, or one) and their allowance (`null` without a program). */
+    async links(
+      userId: string,
+      scope?: string | null,
+    ): Promise<{
+      links: ReferralLink[]
+      allowance: ReferralAllowanceView | null
+    }> {
+      return bounded(need().referralLinks(userId, scope))
+    },
+    /** A one-use code for `email`, taken from the user's allowance. */
+    async personalCode(input: {
+      userId: string
+      email: string
+      scope?: string | null
+      label?: string | null
+    }): Promise<ReferralLinkResponse> {
+      return bounded(need().referralLink(input))
+    },
+    /** Pause or resume a user's link(s) (Study Guild: left or rejoined a guild). Answers how many changed. */
+    async setActive(input: {
+      userId: string
+      scope?: string | null
+      active: boolean
+    }): Promise<number> {
+      return (await bounded(need().setReferralLinkActive(input))).changed
+    },
+    /** A referral without a join: by code or by referrer; with `admit`, the friend's entry is accepted too. */
+    async record(
+      request: RecordReferralRequest,
+    ): Promise<RecordReferralResponse> {
+      return bounded(need().recordReferral(request))
+    },
+    /** The friend reached the app's milestone. */
+    async qualify(
+      request: QualifyReferralsRequest,
+    ): Promise<QualifyReferralsResponse> {
+      return bounded(need().qualifyReferrals(request))
+    },
+    async stats(input: {
+      userId: string
+      scope?: string | null
+    }): Promise<ReferralStats> {
+      return bounded(need().referralStats(input.userId, input.scope))
+    },
+    async list(query?: ReferralsQuery): Promise<ReferralPage> {
+      return bounded(need().listReferrals(query))
+    },
+    /**
+     * Account deletion: forget what the center holds of this person's referrals. "absent" when
+     * there is no center; "unreachable" when it did not answer (ask again later). Never throws.
+     */
+    async forget(
+      userId: string,
+    ): Promise<"deleted" | "absent" | "unreachable"> {
+      const center = options.center()
+      if (!center) return "absent"
+      try {
+        await bounded(center.forgetReferrals(userId))
+        return "deleted"
+      } catch (error) {
+        if (isTokenError(error) && error.status === 404) return "absent"
+        log(`Referrals of ${userId} could not be forgotten.`)
+        return "unreachable"
+      }
+    },
+  }
+
   return {
     /**
      * Report a held person (idempotent); mails only when the center created a waiting entry.
      * Never throws.
      */
-    async join(input: JoinWaitlistRequest): Promise<WaitlistDecision> {
+    async join(input: JoinWaitlistRequest): Promise<JoinDecision> {
       const center = options.center()
+      const asked = Boolean(input.invite)
+      if (!input.invite) {
+        const { invite: _none, ...rest } = input
+        input = rest
+      }
+      const unchecked = asked
+        ? { invite: { status: "unchecked" as const } }
+        : {}
       if (!center)
         return options.whenUnconfigured === "admit"
-          ? { admitted: true, via: "unconfigured", entry: null }
-          : decisionOf(null)
+          ? { admitted: true, via: "unconfigured", entry: null, ...unchecked }
+          : { ...decisionOf(null), ...unchecked }
       try {
-        const { entry, created } = await within(
+        const { entry, created, invite } = await within(
           center.joinWaitlist(input),
           timeoutMs,
         )
@@ -105,10 +245,34 @@ export const createWaitlist = (options: WaitlistOptions) => {
             log("The waiting-list mail was not sent.", error)
           }
         }
-        return decisionOf(entry)
+        // A code that was asked about and not answered (an older center) is unchecked, never ok.
+        return {
+          ...decisionOf(entry),
+          ...(asked
+            ? { invite: invite ?? { status: "unchecked" as const } }
+            : {}),
+        }
       } catch (error) {
         log("The waiting list could not be reached on join.", error)
-        return decisionOf(null)
+        return { ...decisionOf(null), ...unchecked }
+      }
+    },
+
+    /**
+     * Would this code let this address in now? Takes no use. `null` when the center was not
+     * asked or did not answer: say {@link UNCHECKED_TEXT}, never a local guess. Never throws.
+     */
+    async checkInvite(
+      code: string,
+      email?: string | null,
+    ): Promise<InviteCheck | null> {
+      const center = options.center()
+      if (!center || !code) return null
+      try {
+        return await within(center.checkInvite(code, email), timeoutMs)
+      } catch (error) {
+        log("The center could not be asked about an invite code.", error)
+        return null
       }
     },
 
@@ -189,6 +353,68 @@ export const createWaitlist = (options: WaitlistOptions) => {
       }
     },
 
+    /**
+     * The app's side of referrals. Unlike `join` and `check` these throw a `TokenCenterError`
+     * when the center cannot be reached (an unconfigured center is `center_unavailable` too):
+     * the caller decides whether that fails its request or waits for a retry. `forget` never
+     * throws.
+     */
+    referrals,
+
+    /** For `webhookRoute({ handlers: { "referral.qualified": … } })`. The handler must be idempotent on `event.data.referral.id`. */
+    referralQualifiedHandler(
+      onQualified: NonNullable<WebhookHandlers["referral.qualified"]>,
+    ): NonNullable<WebhookHandlers["referral.qualified"]> {
+      return (event) => onQualified(event)
+    },
+
+    /** For `webhookRoute({ handlers: { "invite.send": … } })`: mail the personal invite the admin asked for. */
+    inviteSendHandler(
+      send: NonNullable<WebhookHandlers["invite.send"]>,
+    ): NonNullable<WebhookHandlers["invite.send"]> {
+      return (event) => send(event)
+    },
+
+    /**
+     * Backfill invite codes, referrals and allowances: codes first, then the referrals that
+     * name them, then allowances, each in batches of 500. Idempotent; never mails or grants.
+     */
+    async importInvites(
+      request: ImportInvitesRequest,
+    ): Promise<ImportInvitesResponse> {
+      const center = need()
+      const total: ImportInvitesResponse = {
+        campaigns: 0,
+        created: 0,
+        joined: 0,
+        updated: 0,
+        redemptions: 0,
+        referrals: 0,
+        allowances: 0,
+        refused: [],
+      }
+      const add = (done: ImportInvitesResponse) => {
+        total.campaigns += done.campaigns
+        total.created += done.created
+        total.joined += done.joined
+        total.updated += done.updated
+        total.redemptions += done.redemptions
+        total.referrals += done.referrals
+        total.allowances += done.allowances
+        total.refused.push(...done.refused)
+      }
+      for (const key of ["codes", "referrals", "allowances"] as const) {
+        const rows = request[key] ?? []
+        for (let i = 0; i < rows.length; i += IMPORT_BATCH)
+          add(
+            await center.importInvites({
+              [key]: rows.slice(i, i + IMPORT_BATCH),
+            }),
+          )
+      }
+      return total
+    },
+
     /** Backfill in batches of 500; never mails, never grants. */
     async importAll(
       entries: ImportWaitlistRequest["entries"],
@@ -236,3 +462,126 @@ export const shouldCheck = (
 /** Whether a `grant.received` is a waiting-list bonus the welcome mail already names. */
 export const bonusAnnouncedByWelcome = (event: GrantReceivedEvent): boolean =>
   event.data.waitlist?.welcomeMail === true
+
+type Waitlist = ReturnType<typeof createWaitlist>
+
+export type ReferralRoutesOptions = {
+  /**
+   * Who is asking, from the app's own session. `null` answers 401; a `Response` is sent as it is
+   * (Study Guild: a held member, or no stack in `scope`, answers 403). The browser never says who
+   * it is, so no body or query can name another user.
+   */
+  userOf: (
+    request: Request,
+    scope: string | null,
+  ) =>
+    { id: string } | Response | null | Promise<{ id: string } | Response | null>
+  waitlist: Waitlist
+  /** Where the handler is mounted. Default `/api/referrals`. */
+  basePath?: string
+}
+
+const refer = (status: number, body: unknown) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store" } })
+
+const problem = (status: number, code: string, message: string) =>
+  refer(status, { error: { code, message } })
+
+const text = (value: unknown, max: number): string | null | undefined =>
+  value === undefined || value === null
+    ? undefined
+    : typeof value === "string" && value.length <= max
+      ? value
+      : null
+
+/**
+ * The browser-facing half of referral links, for an app to mount (the `tokenRoutes` pattern: a Web
+ * `Request → Response` handler; wrap with `nodeHandler` from `@kaperkunde/tokens/server` in the
+ * pages router).
+ *
+ * - `GET <base>/links?scope=` answers `{ links, allowance, stats }` for the signed-in user.
+ * - `POST <base>/links` with `{ scope?, label?, email? }` makes (or finds) the user's link, or with
+ *   `email` a one-use code for that address; answers the center's `{ link, allowance }`.
+ */
+export function referralRoutes(
+  options: ReferralRoutesOptions,
+): (request: Request) => Promise<Response> {
+  const base = (options.basePath ?? "/api/referrals").replace(/\/+$/, "")
+  const { waitlist } = options
+  return async (request) => {
+    try {
+      const url = new URL(request.url)
+      if (url.pathname.replace(/\/+$/, "") !== `${base}/links`)
+        return problem(404, "not_found", "No such endpoint.")
+      if (request.method !== "GET" && request.method !== "POST")
+        return problem(405, "invalid_request", "Method not allowed.")
+
+      let input: Record<string, unknown> = {}
+      if (request.method === "POST") {
+        try {
+          const raw = await request.text()
+          input = raw.trim() ? JSON.parse(raw) : {}
+        } catch {
+          return problem(400, "invalid_request", "Body is not JSON.")
+        }
+        if (typeof input !== "object" || input === null || Array.isArray(input))
+          return problem(400, "invalid_request", "Body must be a JSON object.")
+      }
+      const scope =
+        request.method === "GET"
+          ? (url.searchParams.get("scope") ?? undefined)
+          : input.scope
+      const scopeText = text(scope, 200)
+      const label = text(input.label, 120)
+      const email = text(input.email, 320)
+      if (scopeText === null || label === null || email === null)
+        return problem(
+          400,
+          "invalid_request",
+          "scope, label or email is not valid.",
+        )
+
+      const user = await options.userOf(request, scopeText ?? null)
+      if (user instanceof Response) return user
+      if (!user?.id)
+        return problem(401, "unauthenticated", "Sign in to continue.")
+
+      if (request.method === "GET") {
+        const [{ links, allowance }, stats] = await Promise.all([
+          waitlist.referrals.links(user.id, scopeText ?? null),
+          waitlist.referrals.stats({
+            userId: user.id,
+            scope: scopeText ?? null,
+          }),
+        ])
+        return refer(200, { links, allowance, stats })
+      }
+      if (email !== undefined) {
+        if (!email.includes("@"))
+          return problem(400, "invalid_request", "A valid email is needed.")
+        return refer(
+          200,
+          await waitlist.referrals.personalCode({
+            userId: user.id,
+            email,
+            scope: scopeText ?? null,
+            label: label ?? null,
+          }),
+        )
+      }
+      return refer(
+        200,
+        await waitlist.referrals.link({
+          userId: user.id,
+          scope: scopeText ?? null,
+          label: label ?? null,
+        }),
+      )
+    } catch (error) {
+      if (isTokenError(error))
+        return refer(error.status, { error: error.detail })
+      console.error("[waitlist] referral route failed", error)
+      return problem(500, "internal_error", "Something went wrong.")
+    }
+  }
+}

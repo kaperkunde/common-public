@@ -202,6 +202,13 @@ export function startStub(options = {}) {
       waitlist: new Map(),
       aliases: new Map(),
       waitlistSettings: { mode: "waiting", bonus: [] },
+      // Invite codes and referrals: codes by id, redemptions and referrals (a referral is a
+      // redemption of a referral link), the app's one referral program and per-user allowances.
+      codes: new Map(),
+      redemptions: [],
+      referrals: [],
+      program: null,
+      allowances: new Map(),
       mode: {
         down: false,
         providerError: false,
@@ -757,6 +764,7 @@ export function startStub(options = {}) {
       expiresAt: b.expiresAt,
       grantId: b.grantId,
     })),
+    inviteCodeId: e.inviteCodeId ?? null,
   })
   const bonusRows = (rows) =>
     (rows ?? [])
@@ -871,6 +879,7 @@ export function startStub(options = {}) {
         joinedAt: (importing && b.joinedAt) || now(),
         decidedAt: null,
         bonus: [],
+        inviteCodeId: null,
       }
       state.waitlist.set(e.id, e)
     }
@@ -936,6 +945,200 @@ export function startStub(options = {}) {
     return {
       entries: entries.map(entryJson),
       next: start + limit < all.length ? String(start + limit) : null,
+    }
+  }
+
+  // ------------------------------------------------------------------ invite codes and referrals
+  // Codes (admin codes and referral links), redemptions, one referral program and its allowances,
+  // all in memory (CHANGES 54-62). The stub is one app, so a code's `apps` are not modelled.
+  const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+  const canonicalCode = (code) =>
+    String(code ?? "")
+      .replace(/[\s-]/g, "")
+      .toUpperCase()
+  const shownCode = (canonical) =>
+    canonical.length === 12 ? canonical.match(/.{4}/g).join("-") : canonical
+  const newCode = () => {
+    for (;;) {
+      const bytes = randomBytes(12)
+      const canonical = Array.from(
+        bytes,
+        (b) => ALPHABET[b % ALPHABET.length],
+      ).join("")
+      if (!codeByCanonical(canonical)) return canonical
+    }
+  }
+  const codeByCanonical = (canonical) =>
+    [...state.codes.values()].find((c) => c.canonical === canonical)
+  const monthOf = (iso) => String(iso).slice(0, 7)
+  const programJson = () =>
+    state.program
+      ? {
+          campaignId: "cp_referral",
+          name: "Referral program",
+          allowance: state.program.allowance,
+          admits: state.program.admits,
+          qualifyOn: state.program.qualifyOn,
+          creditCapPerMonth: state.program.creditCapPerMonth,
+          bonus: { referrer: [], referred: [] },
+        }
+      : null
+  const allowanceOf = (userId) =>
+    state.allowances.has(userId)
+      ? state.allowances.get(userId)
+      : (state.program?.allowance ?? null)
+  const allowanceView = (userId) => {
+    const allowance = allowanceOf(userId)
+    const used =
+      state.referrals.filter(
+        (r) => r.referrerId === userId && r.kind === "referral",
+      ).length +
+      [...state.codes.values()].filter(
+        (c) =>
+          c.ownerId === userId && c.personal && c.uses === 0 && !c.revokedAt,
+      ).length
+    return {
+      campaignId: "cp_referral",
+      allowance,
+      used,
+      left: allowance === null ? null : Math.max(0, allowance - used),
+    }
+  }
+  const linkJson = (c) => ({
+    codeId: c.id,
+    code: shownCode(c.canonical),
+    url: null,
+    scope: c.scope,
+    label: c.label,
+    personal: c.personal,
+    email: c.personal && c.uses === 0 ? c.email : null,
+    active: !c.revokedAt && c.active,
+    expiresAt: c.expiresAt,
+    createdAt: c.createdAt,
+  })
+  const referralJson = (r) => ({
+    id: r.id,
+    campaignId: r.campaignId,
+    codeId: r.codeId,
+    referrerId: r.referrerId,
+    referredId: r.referredId,
+    scope: r.scope,
+    via: r.via,
+    status: r.status,
+    credited: r.credited,
+    firstForReferred: r.firstForReferred,
+    joinedAt: r.joinedAt,
+    qualifiedAt: r.qualifiedAt,
+  })
+  // Why a code does not work now for this address, or null. Takes no use.
+  const refusalOf = (row, email) => {
+    if (!row) return "unknown"
+    if (row.revokedAt || (row.kind === "referral" && !row.active))
+      return "withdrawn"
+    if (row.expiresAt && row.expiresAt <= now()) return "expired"
+    if (row.maxUses !== null && row.uses >= row.maxUses) return "used_up"
+    if (row.email && email && normaliseEmail(email) !== row.email)
+      return "other_address"
+    if (
+      row.kind === "referral" &&
+      row.ownerId &&
+      allowanceView(row.ownerId).left === 0
+    )
+      return "no_allowance"
+    return null
+  }
+  // Decide a referral's credit and the referred person's first, then tell the app.
+  const qualifyReferral = (r) => {
+    if (r.status === "qualified") return r
+    const at = now()
+    const cap = state.program?.creditCapPerMonth ?? null
+    const inMonth = state.referrals.filter(
+      (x) =>
+        x.referrerId === r.referrerId &&
+        x.credited === true &&
+        x.qualifiedAt &&
+        monthOf(x.qualifiedAt) === monthOf(at),
+    ).length
+    r.status = "qualified"
+    r.qualifiedAt = at
+    r.credited = r.referrerId ? cap === null || inMonth < cap : false
+    r.firstForReferred =
+      r.referredId !== null &&
+      !state.referrals.some(
+        (x) =>
+          x !== r && x.referredId === r.referredId && x.status === "qualified",
+      )
+    emit("referral.qualified", {
+      referral: referralJson(r),
+      credited: r.credited,
+      firstForReferred: r.firstForReferred,
+    })
+    return r
+  }
+  const admitEntry = (e, via) => {
+    if (e.status === "accepted") return false
+    e.status = "accepted"
+    e.via = via
+    e.decidedAt = now()
+    e.bonus = bonusRows(state.waitlistSettings.bonus)
+    touch(e)
+    return true
+  }
+  // A code on a join. Never throws; returns an InviteOutcome and may accept the entry.
+  const redeemAtJoin = (entry, rawCode) => {
+    const row = codeByCanonical(canonicalCode(rawCode))
+    const reason = refusalOf(row, entry.email)
+    const already = row
+      ? state.redemptions.find(
+          (x) => x.codeId === row.id && x.entryId === entry.id,
+        )
+      : null
+    if (already || (row && !reason && entry.status === "accepted"))
+      return {
+        status: "not_needed",
+        codeId: row.id,
+        campaignId: row.campaignId,
+      }
+    if (
+      row?.kind === "referral" &&
+      row.ownerId &&
+      entry.externalId === row.ownerId
+    )
+      return { status: "refused", reason: "own_code" }
+    if (reason) return { status: "refused", reason }
+    row.uses += 1
+    if (row.personal) row.email = null
+    const at = now()
+    const redemption = {
+      id: id("rd"),
+      codeId: row.id,
+      campaignId: row.campaignId,
+      kind: row.kind,
+      entryId: entry.id,
+      referrerId: row.ownerId,
+      referredId: entry.externalId,
+      scope: row.scope,
+      via: row.kind === "referral" ? "referral" : "invite",
+      status: "joined",
+      credited: null,
+      firstForReferred: false,
+      joinedAt: at,
+      qualifiedAt: null,
+    }
+    state.redemptions.push(redemption)
+    if (row.kind === "referral") {
+      state.referrals.push(redemption)
+      if (state.program?.admits) admitEntry(entry, "referral")
+      if (state.program?.qualifyOn === "join") qualifyReferral(redemption)
+    } else admitEntry(entry, "invite")
+    entry.inviteCodeId = row.id
+    touch(entry)
+    return {
+      status: "used",
+      codeId: row.id,
+      campaignId: row.campaignId,
+      kind: row.kind,
+      redemptionId: redemption.id,
     }
   }
   const renameUser = (from, body) => {
@@ -1391,14 +1594,452 @@ export function startStub(options = {}) {
         availableMicros: available(u, known.provider),
       })
     }
+    // ---- invite codes and referrals
+    if (p === "/api/v1/invites/check" && m === "GET") {
+      const code = q.get("code")
+      if (!code)
+        return fail(res, "invalid_request", "code is needed.", "api", {
+          path: "code",
+        })
+      const row = codeByCanonical(canonicalCode(code))
+      const reason = refusalOf(row, q.get("email"))
+      if (reason) return json(res, 200, { ok: false, reason })
+      return json(res, 200, {
+        ok: true,
+        kind: row.kind,
+        personal: row.personal,
+        expiresAt: row.expiresAt,
+        ownerId: row.ownerId,
+        scope: row.scope,
+        label: row.label,
+      })
+    }
+    if (p === "/api/v1/invites/import" && m === "POST") {
+      const codes = body.codes ?? [],
+        refs = body.referrals ?? [],
+        allows = body.allowances ?? []
+      if (codes.length > 500)
+        return fail(
+          res,
+          "invalid_request",
+          "codes must be at most 500.",
+          "api",
+          { path: "codes" },
+        )
+      const out = {
+        campaigns: 0,
+        created: 0,
+        joined: 0,
+        updated: 0,
+        redemptions: 0,
+        referrals: 0,
+        allowances: 0,
+        refused: [],
+      }
+      const campaigns = new Set()
+      for (const c of codes) {
+        const canonical = canonicalCode(c.code)
+        if (!/^[A-Z0-9]{4,64}$/.test(canonical)) {
+          out.refused.push({ code: c.code, reason: "invalid code" })
+          continue
+        }
+        const campaign = c.owner ? "cp_referral" : (c.campaign ?? "Imported")
+        let row = codeByCanonical(canonical)
+        if (row && row.campaignId !== campaign) {
+          out.refused.push({ code: c.code, reason: "canonical collision" })
+          continue
+        }
+        if (!row) {
+          if (!campaigns.has(campaign)) {
+            campaigns.add(campaign)
+            out.campaigns++
+          }
+          row = {
+            id: id("ic"),
+            canonical,
+            campaignId: campaign,
+            kind: c.owner ? "referral" : "code",
+            maxUses: c.maxUses ?? null,
+            uses: c.uses ?? 0,
+            email: c.email ? normaliseEmail(c.email) : null,
+            personal: Boolean(c.email),
+            expiresAt: c.expiresAt ?? null,
+            revokedAt: c.revokedAt ?? null,
+            ownerId: c.owner?.userId ?? null,
+            scope: c.owner?.scope ?? null,
+            label: c.owner?.label ?? null,
+            active: c.owner?.active ?? true,
+            note: c.note ?? null,
+            createdAt: c.createdAt ?? now(),
+          }
+          if (row.kind === "referral" && !state.program)
+            state.program = {
+              allowance: null,
+              admits: true,
+              qualifyOn: "join",
+              creditCapPerMonth: null,
+            }
+          state.codes.set(row.id, row)
+          out.created++
+        } else {
+          Object.assign(row, {
+            maxUses: c.maxUses ?? null,
+            uses: Math.max(row.uses, c.uses ?? 0),
+            expiresAt: c.expiresAt ?? null,
+            revokedAt: c.revokedAt ?? null,
+          })
+          out.updated++
+        }
+        for (const x of c.redemptions ?? []) {
+          state.redemptions.push({
+            id: id("rd"),
+            codeId: row.id,
+            campaignId: row.campaignId,
+            kind: "code",
+            entryId: null,
+            referrerId: null,
+            referredId: x.externalId ?? null,
+            scope: null,
+            via: "invite",
+            status: "joined",
+            credited: null,
+            firstForReferred: false,
+            joinedAt: x.redeemedAt,
+            qualifiedAt: null,
+          })
+          out.redemptions++
+        }
+      }
+      for (const r of refs) {
+        const row = r.code ? codeByCanonical(canonicalCode(r.code)) : null
+        const known = state.referrals.some(
+          (x) =>
+            x.referredId === r.referredId &&
+            x.scope === (r.scope ?? null) &&
+            x.referrerId === r.referrerId,
+        )
+        if (known) continue
+        state.referrals.push({
+          id: id("rd"),
+          codeId: row?.id ?? null,
+          campaignId: "cp_referral",
+          kind: "referral",
+          entryId: null,
+          referrerId: r.referrerId,
+          referredId: r.referredId,
+          scope: r.scope ?? null,
+          via: r.via,
+          status: r.qualifiedAt ? "qualified" : "joined",
+          credited: r.credited ?? null,
+          firstForReferred: false,
+          joinedAt: r.joinedAt,
+          qualifiedAt: r.qualifiedAt ?? null,
+        })
+        out.referrals++
+      }
+      for (const a of allows) {
+        state.allowances.set(a.userId, a.allowance)
+        out.allowances++
+      }
+      return json(res, 200, out)
+    }
+    if (p === "/api/v1/referrals/program" && m === "GET")
+      return json(res, 200, programJson())
+    if (p.startsWith("/api/v1/referrals") && m === "POST" && !state.program)
+      return fail(res, "not_found", "This app has no referral program.")
+    if (p === "/api/v1/referrals/links" && m === "GET") {
+      const userId = q.get("userId")
+      if (!userId)
+        return fail(res, "invalid_request", "userId is needed.", "api", {
+          path: "userId",
+        })
+      const scope = q.get("scope")
+      return json(res, 200, {
+        links: [...state.codes.values()]
+          .filter(
+            (c) =>
+              c.ownerId === userId &&
+              (!scope || c.scope === scope) &&
+              !(c.personal && c.uses > 0),
+          )
+          .map(linkJson),
+        allowance: state.program ? allowanceView(userId) : null,
+      })
+    }
+    if (p === "/api/v1/referrals/links" && m === "POST") {
+      if (!body.userId)
+        return fail(res, "invalid_request", "userId is needed.", "api", {
+          path: "userId",
+        })
+      const scope = body.scope ?? null
+      if (body.email) {
+        const email = normaliseEmail(body.email)
+        if (!email.includes("@"))
+          return fail(
+            res,
+            "invalid_request",
+            "A valid email is needed.",
+            "api",
+            {
+              path: "email",
+            },
+          )
+        const view = allowanceView(body.userId)
+        if (view.left === 0)
+          return fail(res, "conflict", "No invites left.", "api", {
+            reason: "no_allowance",
+          })
+        const row = {
+          id: id("ic"),
+          canonical: newCode(),
+          campaignId: "cp_referral",
+          kind: "referral",
+          maxUses: 1,
+          uses: 0,
+          email,
+          personal: true,
+          expiresAt: null,
+          revokedAt: null,
+          ownerId: body.userId,
+          scope,
+          label: body.label ?? null,
+          active: true,
+          note: null,
+          createdAt: now(),
+        }
+        state.codes.set(row.id, row)
+        return json(res, 201, {
+          link: linkJson(row),
+          allowance: allowanceView(body.userId),
+        })
+      }
+      let row = [...state.codes.values()].find(
+        (c) =>
+          c.ownerId === body.userId &&
+          !c.personal &&
+          c.scope === scope &&
+          !c.revokedAt,
+      )
+      const made = !row
+      if (!row) {
+        row = {
+          id: id("ic"),
+          canonical: newCode(),
+          campaignId: "cp_referral",
+          kind: "referral",
+          maxUses: null,
+          uses: 0,
+          email: null,
+          personal: false,
+          expiresAt: null,
+          revokedAt: null,
+          ownerId: body.userId,
+          scope,
+          label: body.label ?? null,
+          active: true,
+          note: null,
+          createdAt: now(),
+        }
+        state.codes.set(row.id, row)
+      } else if (body.label !== undefined && body.label !== null)
+        row.label = body.label
+      return json(res, made ? 201 : 200, {
+        link: linkJson(row),
+        allowance: allowanceView(body.userId),
+      })
+    }
+    if (p === "/api/v1/referrals/links/active" && m === "POST") {
+      if (!body.userId || typeof body.active !== "boolean")
+        return fail(
+          res,
+          "invalid_request",
+          "userId and active are needed.",
+          "api",
+          { path: body.userId ? "active" : "userId" },
+        )
+      let changed = 0
+      for (const c of state.codes.values())
+        if (
+          c.ownerId === body.userId &&
+          !c.personal &&
+          (body.scope === undefined ||
+            body.scope === null ||
+            c.scope === body.scope) &&
+          c.active !== body.active
+        ) {
+          c.active = body.active
+          changed++
+        }
+      return json(res, 200, { changed })
+    }
+    if (p === "/api/v1/referrals/qualify" && m === "POST") {
+      if (!body.referredId)
+        return fail(res, "invalid_request", "referredId is needed.", "api", {
+          path: "referredId",
+        })
+      const scopes = Array.isArray(body.scopes) ? body.scopes : null
+      const out = state.referrals
+        .filter(
+          (r) =>
+            r.referredId === body.referredId &&
+            r.status === "joined" &&
+            (!scopes || (r.scope !== null && scopes.includes(r.scope))),
+        )
+        .map((r) => referralJson(qualifyReferral(r)))
+      return json(res, 200, { referrals: out })
+    }
+    if (p === "/api/v1/referrals/stats" && m === "GET") {
+      const userId = q.get("userId"),
+        scope = q.get("scope")
+      const mine = state.referrals.filter(
+        (r) => r.referrerId === userId && (!scope || r.scope === scope),
+      )
+      return json(res, 200, {
+        joined: mine.length,
+        qualified: mine.filter((r) => r.status === "qualified").length,
+        credited: mine.filter((r) => r.credited === true).length,
+      })
+    }
+    r = p.match(/^\/api\/v1\/referrals\/users\/([^/]+)$/)
+    if (r && m === "DELETE") {
+      const userId = decodeURIComponent(r[1])
+      const links = [...state.codes.values()].filter(
+        (c) => c.ownerId === userId,
+      )
+      for (const c of links) state.codes.delete(c.id)
+      const received = state.referrals.filter((x) => x.referredId === userId)
+      state.referrals = state.referrals.filter((x) => x.referredId !== userId)
+      let made = 0
+      for (const x of state.referrals)
+        if (x.referrerId === userId) {
+          x.referrerId = null
+          made++
+        }
+      return json(res, 200, {
+        links: links.length,
+        received: received.length,
+        made,
+      })
+    }
+    if (p === "/api/v1/referrals" && m === "GET") {
+      const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 50))
+      const start = Number(q.get("cursor")) || 0
+      const all = state.referrals.filter(
+        (x) =>
+          (!q.get("referrerId") || x.referrerId === q.get("referrerId")) &&
+          (!q.get("referredId") || x.referredId === q.get("referredId")) &&
+          (!q.get("scope") || x.scope === q.get("scope")) &&
+          (!q.get("status") || x.status === q.get("status")),
+      )
+      return json(res, 200, {
+        referrals: all.slice(start, start + limit).map(referralJson),
+        next: start + limit < all.length ? String(start + limit) : null,
+      })
+    }
+    if (p === "/api/v1/referrals" && m === "POST") {
+      if (!body.referredId || (!body.code && !body.referrerId))
+        return fail(
+          res,
+          "invalid_request",
+          "referredId and a code or referrerId are needed.",
+          "api",
+          { path: body.referredId ? "code" : "referredId" },
+        )
+      const row = body.code ? codeByCanonical(canonicalCode(body.code)) : null
+      const scope = body.scope ?? row?.scope ?? null
+      const referrerId = row ? row.ownerId : body.referrerId
+      const existing = state.referrals.find(
+        (x) => x.referredId === body.referredId && x.scope === scope,
+      )
+      let outcome,
+        referral = null,
+        entry = null
+      if (existing) {
+        outcome = {
+          status: "not_needed",
+          codeId: existing.codeId,
+          campaignId: existing.campaignId,
+        }
+        referral = existing
+      } else {
+        const reason = body.code
+          ? row && row.kind !== "referral"
+            ? "unknown"
+            : refusalOf(row, body.email)
+          : referrerId && allowanceView(referrerId).left === 0
+            ? "no_allowance"
+            : null
+        if (referrerId && referrerId === body.referredId)
+          outcome = { status: "refused", reason: "own_code" }
+        else if (reason) outcome = { status: "refused", reason }
+        else {
+          if (row) {
+            row.uses += 1
+            if (row.personal) row.email = null
+          }
+          referral = {
+            id: id("rd"),
+            codeId: row?.id ?? null,
+            campaignId: "cp_referral",
+            kind: "referral",
+            entryId: null,
+            referrerId,
+            referredId: body.referredId,
+            scope,
+            via: body.admit?.via ?? "referral",
+            status: "joined",
+            credited: null,
+            firstForReferred: false,
+            joinedAt: now(),
+            qualifiedAt: null,
+          }
+          state.referrals.push(referral)
+          state.redemptions.push(referral)
+          outcome = {
+            status: "used",
+            codeId: referral.codeId,
+            campaignId: "cp_referral",
+            kind: "referral",
+            redemptionId: referral.id,
+          }
+          if (state.program.qualifyOn === "join") qualifyReferral(referral)
+        }
+      }
+      let admitted = false
+      if (outcome.status === "used" && body.admit && body.email) {
+        const done = upsertEntry({
+          email: body.email,
+          externalId: body.referredId,
+          emailVerified: body.emailVerified,
+          displayName: body.displayName,
+          source: "referral",
+        })
+        if (!done.error) {
+          entry = done.entry
+          if (state.program.admits) admitted = admitEntry(entry, body.admit.via)
+          if (entry.status === "accepted") entry.inviteCodeId = row?.id ?? null
+          settleBonuses(entry)
+        }
+      }
+      return json(res, 200, {
+        outcome,
+        referral: referral ? referralJson(referral) : null,
+        admitted,
+        entry: entry ? entryJson(entry) : null,
+      })
+    }
     if (p === "/api/v1/waitlist" && m === "POST") {
       const out = upsertEntry(body)
       if (out.error)
         return fail(res, out.error[0], out.error[1], "api", out.error[2])
+      const invite = body.invite
+        ? redeemAtJoin(out.entry, body.invite)
+        : undefined
       settleBonuses(out.entry)
       return json(res, out.created ? 201 : 200, {
         entry: entryJson(out.entry),
         created: out.created,
+        ...(invite ? { invite } : {}),
       })
     }
     if (p === "/api/v1/waitlist" && m === "GET") {
@@ -1777,6 +2418,14 @@ export function startStub(options = {}) {
         mode: state.mode,
         waitlist: [...state.waitlist.values()].map(entryJson),
         waitlistSettings: state.waitlistSettings,
+        codes: [...state.codes.values()].map((c) => ({
+          ...c,
+          code: shownCode(c.canonical),
+        })),
+        redemptions: state.redemptions.map(referralJson),
+        referrals: state.referrals.map(referralJson),
+        program: programJson(),
+        allowances: Object.fromEntries(state.allowances),
         aliases: Object.fromEntries(state.aliases),
       })
     if (url.pathname === "/stub/balance") {
@@ -1873,6 +2522,63 @@ export function startStub(options = {}) {
         touch(e)
       }
       return json(res, 200, entryJson(e))
+    }
+    if (url.pathname === "/stub/invites") {
+      const canonical = body.code ? canonicalCode(body.code) : newCode()
+      if (codeByCanonical(canonical))
+        return fail(res, "conflict", "That code exists.")
+      const row = {
+        id: id("ic"),
+        canonical,
+        campaignId: `cp_${body.campaign ?? "codes"}`,
+        kind: "code",
+        maxUses: body.email ? 1 : (body.maxUses ?? null),
+        uses: 0,
+        email: body.email ? normaliseEmail(body.email) : null,
+        personal: Boolean(body.email),
+        expiresAt: body.expiresAt ?? null,
+        revokedAt: body.revokedAt ?? null,
+        ownerId: null,
+        scope: null,
+        label: null,
+        active: true,
+        note: null,
+        createdAt: now(),
+      }
+      state.codes.set(row.id, row)
+      return json(res, 201, { codeId: row.id, code: shownCode(canonical) })
+    }
+    if (url.pathname === "/stub/referrals/program") {
+      state.program = {
+        allowance: body.allowance ?? null,
+        admits: body.admits ?? true,
+        qualifyOn: body.qualifyOn === "app" ? "app" : "join",
+        creditCapPerMonth: body.creditCapPerMonth ?? null,
+      }
+      return json(res, 200, programJson())
+    }
+    if (url.pathname === "/stub/referrals/allowance") {
+      if (!body.userId)
+        return fail(res, "invalid_request", "userId is needed.", "api", {
+          path: "userId",
+        })
+      state.allowances.set(body.userId, body.allowance ?? null)
+      return json(res, 200, allowanceView(body.userId))
+    }
+    if (url.pathname === "/stub/invites/send") {
+      const row = state.codes.get(body.codeId)
+      if (!row?.email)
+        return fail(res, "not_found", "No personal code with that id.")
+      emit("invite.send", {
+        codeId: row.id,
+        code: shownCode(row.canonical),
+        email: row.email,
+        url: null,
+        expiresAt: row.expiresAt,
+        campaignId: row.campaignId,
+        note: row.note,
+      })
+      return json(res, 200, { sent: true })
     }
     if (url.pathname === "/stub/autorefill-fail") {
       const u = user(body.userId)

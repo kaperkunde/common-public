@@ -323,3 +323,92 @@ describe("createTokenCenter", () => {
     })
   })
 })
+
+describe("invite codes and referrals", () => {
+  const run = async (
+    call: (c: ReturnType<typeof center>) => Promise<unknown>,
+    answer: unknown = {},
+  ) => {
+    const fetchImpl = vi.fn(async () => ok(answer))
+    await call(center(fetchImpl as unknown as typeof fetch))
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    return {
+      url,
+      method: init.method,
+      body: init.body ? JSON.parse(init.body as string) : undefined,
+    }
+  }
+
+  it("checks a code with the address, and never without a code", async () => {
+    expect(await run((c) => c.checkInvite("AB-12", "a@b.c"))).toMatchObject({
+      url: "https://c.test/api/v1/invites/check?code=AB-12&email=a%40b.c",
+      method: "GET",
+    })
+    expect((await run((c) => c.checkInvite("AB-12"))).url).toBe(
+      "https://c.test/api/v1/invites/check?code=AB-12",
+    )
+    expect(() => center(vi.fn() as never).checkInvite("")).toThrow()
+  })
+
+  it("imports, and passes `invite` through a join", async () => {
+    expect(
+      await run((c) => c.importInvites({ codes: [], allowances: [] })),
+    ).toMatchObject({
+      url: "https://c.test/api/v1/invites/import",
+      method: "POST",
+      body: { codes: [], allowances: [] },
+    })
+    expect(
+      (await run((c) => c.joinWaitlist({ email: "a@b.c", invite: "X" }))).body,
+    ).toEqual({ email: "a@b.c", invite: "X" })
+  })
+
+  it("reaches every referral path", async () => {
+    expect(await run((c) => c.referralProgram(), null)).toMatchObject({
+      url: "https://c.test/api/v1/referrals/program",
+    })
+    expect((await run((c) => c.referralLinks("u/1", "g1"))).url).toBe(
+      "https://c.test/api/v1/referrals/links?userId=u%2F1&scope=g1",
+    )
+    expect(
+      await run((c) => c.referralLink({ userId: "u", email: "a@b.c" })),
+    ).toMatchObject({
+      url: "https://c.test/api/v1/referrals/links",
+      method: "POST",
+      body: { userId: "u", email: "a@b.c" },
+    })
+    expect(
+      await run((c) =>
+        c.setReferralLinkActive({ userId: "u", scope: "g", active: false }),
+      ),
+    ).toMatchObject({
+      url: "https://c.test/api/v1/referrals/links/active",
+      body: { active: false },
+    })
+    expect(
+      await run((c) => c.recordReferral({ referrerId: "a", referredId: "b" })),
+    ).toMatchObject({
+      url: "https://c.test/api/v1/referrals",
+      method: "POST",
+    })
+    expect(
+      await run((c) => c.qualifyReferrals({ referredId: "b", scopes: ["g"] })),
+    ).toMatchObject({
+      url: "https://c.test/api/v1/referrals/qualify",
+      body: { scopes: ["g"] },
+    })
+    expect(
+      (await run((c) => c.listReferrals({ referrerId: "a", limit: 5 }))).url,
+    ).toBe("https://c.test/api/v1/referrals?referrerId=a&limit=5")
+    expect((await run((c) => c.referralStats("a"))).url).toBe(
+      "https://c.test/api/v1/referrals/stats?userId=a",
+    )
+    expect(await run((c) => c.forgetReferrals("u/1"))).toMatchObject({
+      url: "https://c.test/api/v1/referrals/users/u%2F1",
+      method: "DELETE",
+    })
+  })
+})
