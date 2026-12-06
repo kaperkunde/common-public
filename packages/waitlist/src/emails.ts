@@ -3,6 +3,7 @@ import {
   formatUnits,
   type AppUnit,
   type WaitlistBonus,
+  type WaitlistEntry,
 } from "@kaperkunde/tokens"
 
 import { bonusMicros } from "./index"
@@ -115,3 +116,93 @@ export const inviteEmail = (
   cta: { text: "Create your account", url: copy.url },
   reason: `You're receiving this because the ${copy.appName} team invited this address.`,
 })
+
+/**
+ * The admin's own line about a sign-up (a notice to whoever runs the app, not to the applicant):
+ * "<address> (verified), <name>, from <source>".
+ */
+const signupLine = (entry: WaitlistEntry): string =>
+  `${entry.email}${entry.emailVerified ? " (verified)" : " (not verified)"}${entry.displayName ? `, ${entry.displayName}` : ""}${entry.source ? `, from ${entry.source}` : ""}`
+
+const signupDetails = (entry: WaitlistEntry): string[] =>
+  Object.entries(entry.details ?? {}).map(([key, value]) => `${key}: ${value}`)
+
+const adminReason = (appName: string) =>
+  `You're receiving this because this address is an admin of ${appName}.`
+
+/**
+ * "New signup for <App>: <address>", the mail to an app's admin when someone joins (the
+ * `waitlist.joined` event). A person who is waiting gets the line (verified, name, source), the
+ * details their form asked, how many are waiting and a "Review the waiting list" button at
+ * `reviewUrl`. Someone the app let in another way (`status` not "waiting") is a note with no
+ * button and the link as a footnote. `test` marks the admin's own test send: "[Test]" opens the
+ * subject and the heading.
+ */
+export const signupAlertEmail = (
+  copy: WaitlistCopy & {
+    entry: WaitlistEntry
+    /** People waiting for the app now. */
+    waiting: number
+    /** The center's admin page for the entry. */
+    reviewUrl: string
+    test?: boolean
+  },
+): WaitlistEmail => {
+  const { appName, entry } = copy
+  const tag = copy.test ? "[Test] " : ""
+  if (entry.status === "waiting")
+    return {
+      subject: `${tag}New signup for ${appName}: ${entry.email}`,
+      heading: `${tag}New signup for ${appName}`,
+      paragraphs: [
+        signupLine(entry),
+        ...signupDetails(entry),
+        `${copy.waiting} ${copy.waiting === 1 ? "person is" : "people are"} waiting for ${appName}.`,
+      ],
+      cta: { text: "Review the waiting list", url: copy.reviewUrl },
+      reason: adminReason(appName),
+    }
+  const how = entry.via ?? "another way"
+  return {
+    subject: `${tag}${appName}: ${entry.email} joined via ${how}`,
+    heading: `${tag}${appName}: someone joined`,
+    paragraphs: [
+      signupLine(entry),
+      `They got in by ${how}, so they are not waiting; the app's default bonus was given.`,
+      ...signupDetails(entry),
+    ],
+    footnote: copy.reviewUrl,
+    reason: adminReason(appName),
+  }
+}
+
+/**
+ * "<N> new signups for <App>": the one notice for a burst of sign-ups (the `waitlist.digest`
+ * event). Counts and a button; no address or name, so nothing personal is in the mail.
+ */
+export const signupDigestEmail = (
+  copy: WaitlistCopy & {
+    count: number
+    waitingNew: number
+    admittedNew: number
+    /** People waiting for the app now. */
+    waiting: number
+    reviewUrl: string
+  },
+): WaitlistEmail => {
+  const { appName } = copy
+  return {
+    subject: `${copy.count} new signups for ${appName}`,
+    heading: `${copy.count} new signups for ${appName}`,
+    paragraphs: [
+      ...(copy.waitingNew
+        ? [`Waiting for you: ${copy.waitingNew} (${copy.waiting} in all).`]
+        : []),
+      ...(copy.admittedNew
+        ? [`Let in another way, nothing to do: ${copy.admittedNew}.`]
+        : []),
+    ],
+    cta: { text: "Review the waiting list", url: copy.reviewUrl },
+    reason: adminReason(appName),
+  }
+}

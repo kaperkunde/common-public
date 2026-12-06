@@ -8,7 +8,7 @@ import {
   webhookRoute,
   WebhookVerificationError,
 } from "./server/webhook"
-import type { PurchaseCompletedEvent } from "./types"
+import { TOKEN_HEADERS, type PurchaseCompletedEvent } from "./types"
 
 const secret = "whsec_test"
 const event: PurchaseCompletedEvent = {
@@ -256,6 +256,63 @@ describe("webhookRoute", () => {
     expect(
       (await failing(post(body, signWebhook(body, secret, now)))).status,
     ).toBe(500)
+  })
+})
+
+describe("webhookRoute acknowledgement", () => {
+  const now = () => Math.floor(Date.now() / 1000)
+  const joined = JSON.stringify({
+    id: "evt_j",
+    type: "waitlist.joined",
+    createdAt: "2026-12-06T10:00:00.000Z",
+    appId: "app_1",
+    livemode: false,
+    data: { userId: null, waiting: 1, reviewUrl: "https://center.test/x" },
+  })
+  const post = (payload: string) =>
+    new Request("http://app.test/hook", {
+      method: "POST",
+      headers: { "token-signature": signWebhook(payload, secret, now()) },
+      body: payload,
+    })
+
+  it("answers token-handled: 1 when a handler ran and returned", async () => {
+    const handler = vi.fn()
+    const route = webhookRoute({
+      secret,
+      handlers: { "waitlist.joined": handler },
+    })
+    const response = await route(post(joined))
+    expect(response.status).toBe(200)
+    expect(response.headers.get(TOKEN_HEADERS.handled)).toBe("1")
+    expect(handler).toHaveBeenCalledOnce()
+  })
+
+  it("answers 200 without it for a type with no handler or an unknown type", async () => {
+    const route = webhookRoute({ secret, handlers: {} })
+    const none = await route(post(joined))
+    expect(none.status).toBe(200)
+    expect(none.headers.get(TOKEN_HEADERS.handled)).toBeNull()
+
+    const future = JSON.stringify({ ...JSON.parse(joined), type: "wallet.new" })
+    const unknown = await route(post(future))
+    expect(unknown.status).toBe(200)
+    expect(unknown.headers.get(TOKEN_HEADERS.handled)).toBeNull()
+  })
+
+  it("answers 500 without it when the handler throws", async () => {
+    const route = webhookRoute({
+      secret,
+      handlers: {
+        "waitlist.joined": () => {
+          throw new Error("no mail")
+        },
+      },
+      onError: () => {},
+    })
+    const response = await route(post(joined))
+    expect(response.status).toBe(500)
+    expect(response.headers.get(TOKEN_HEADERS.handled)).toBeNull()
   })
 })
 

@@ -25,6 +25,11 @@ import type {
   WebhookHandlers,
 } from "@kaperkunde/tokens/server"
 
+import {
+  signupAlertEmail,
+  signupDigestEmail,
+  type WaitlistEmail,
+} from "./emails"
 import { decisionOf, type JoinDecision, type WaitlistDecision } from "./index"
 
 export type WaitlistCenter = Pick<
@@ -583,5 +588,116 @@ export function referralRoutes(
       console.error("[waitlist] referral route failed", error)
       return problem(500, "internal_error", "Something went wrong.")
     }
+  }
+}
+
+export type SignupAlertOptions = {
+  appName: string
+  siteUrl: string
+  /** The admins to mail; read per event. None is a thrown error (the center falls back). */
+  to: () => readonly string[]
+  /** The app's mailer. Must reject when the mail did not go. */
+  send: (mail: WaitlistEmail & { to: string }) => Promise<void>
+  /**
+   * Durable dedup: whether this event id was already handled. Default is the last 500 event
+   * ids in this process's memory, which a restart forgets (a rare duplicate mail is accepted).
+   */
+  seen?: (eventId: string) => Promise<boolean>
+  /** With `seen`: called after every admin was mailed, to record the id. */
+  remember?: (eventId: string) => Promise<void>
+  log?: (message: string, error?: unknown) => void
+}
+
+const SEEN_MAX = 500
+
+/**
+ * The admin's sign-up alerts for an app the center has opted in (`signupMail`): spread the result
+ * into `webhookRoute({ handlers: { ...signupAlertHandlers(options), … } })`.
+ *
+ * - `waitlist.joined` mails each admin one `signupAlertEmail`; `waitlist.digest` one
+ *   `signupDigestEmail` (counts only).
+ * - It throws, so the route answers 500 without `token-handled` and the center retries (and
+ *   after three failures mails the admin itself), when `to()` is empty or any send rejects.
+ *   A retry after a partial failure mails the admins that already got it again.
+ * - A repeat of an event id already handled sends nothing and answers as handled: the id is
+ *   remembered only after every admin was mailed.
+ */
+export const signupAlertHandlers = (
+  options: SignupAlertOptions,
+): {
+  "waitlist.joined": NonNullable<WebhookHandlers["waitlist.joined"]>
+  "waitlist.digest": NonNullable<WebhookHandlers["waitlist.digest"]>
+} => {
+  const log = options.log ?? (() => undefined)
+  const handled = new Set<string>()
+  const already = async (id: string): Promise<boolean> =>
+    options.seen ? options.seen(id) : handled.has(id)
+  const remember = async (id: string): Promise<void> => {
+    if (options.seen) {
+      await options.remember?.(id)
+      return
+    }
+    handled.delete(id)
+    handled.add(id)
+    while (handled.size > SEEN_MAX) {
+      const oldest = handled.values().next().value
+      if (oldest === undefined) break
+      handled.delete(oldest)
+    }
+  }
+
+  const alert = async (id: string, mail: WaitlistEmail): Promise<void> => {
+    if (await already(id)) return
+    const admins = [
+      ...new Set(
+        options
+          .to()
+          .map((a) => a.trim())
+          .filter(Boolean),
+      ),
+    ]
+    if (admins.length === 0)
+      throw new Error(`No admin address is set for ${options.appName}.`)
+    const results = await Promise.allSettled(
+      admins.map((to) => options.send({ ...mail, to })),
+    )
+    const failed = results.flatMap((r, i) =>
+      r.status === "rejected" ? [{ to: admins[i]!, reason: r.reason }] : [],
+    )
+    if (failed.length > 0) {
+      for (const f of failed)
+        log(`The sign-up alert to ${f.to} was not sent.`, f.reason)
+      throw new Error(
+        `The sign-up alert was not sent to ${failed.length} of ${admins.length} admin address(es).`,
+      )
+    }
+    await remember(id)
+  }
+
+  const copy = { appName: options.appName, siteUrl: options.siteUrl }
+  return {
+    "waitlist.joined": (event) =>
+      alert(
+        event.id,
+        signupAlertEmail({
+          ...copy,
+          entry: event.data.entry,
+          waiting: event.data.waiting,
+          reviewUrl: event.data.reviewUrl,
+          test: event.data.test === true,
+        }),
+      ),
+    "waitlist.digest": (event) =>
+      alert(
+        event.id,
+        signupDigestEmail({
+          ...copy,
+          count: event.data.count,
+          waitingNew: event.data.waitingNew,
+          admittedNew: event.data.admittedNew,
+          waiting: event.data.waiting,
+          reviewUrl: event.data.reviewUrl,
+        }),
+      ),
   }
 }

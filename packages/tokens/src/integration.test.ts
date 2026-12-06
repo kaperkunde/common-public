@@ -48,6 +48,8 @@ beforeAll(async () => {
         "autorefill.failed",
         "grant.expired",
         "waitlist.accepted",
+        "waitlist.joined",
+        "waitlist.digest",
         "invite.send",
         "referral.qualified",
       ].map((t) => [t, (e: WebhookEvent) => void received.push(e)]),
@@ -709,6 +711,41 @@ describe("the stub's waiting list", () => {
       () => received.filter((e) => e.type === "grant.received").length === 2,
     )
     expect(received.some((e) => e.type === "waitlist.accepted")).toBe(false)
+  })
+
+  it("sends sign-up alerts only to an app that opted in, and the controls send them on demand", async () => {
+    await center.joinWaitlist({ email: "quiet@example.com" })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(received).toEqual([])
+
+    await control("waitlist/mode", { signupMail: true })
+    const { entry } = await center.joinWaitlist({
+      email: "loud@example.com",
+      externalId: "auth_loud",
+      displayName: "Lou",
+    })
+    await until(() => received.some((e) => e.type === "waitlist.joined"))
+    expect(received[0]).toMatchObject({
+      type: "waitlist.joined",
+      data: {
+        userId: "auth_loud",
+        entry: { id: entry.id, email: "loud@example.com" },
+        waiting: 2,
+      },
+    })
+
+    received = []
+    await control("waitlist/alert", { test: true })
+    await control("waitlist/alert", { digest: true, count: 25 })
+    await until(() => received.length === 2)
+    expect(received[0]).toMatchObject({
+      type: "waitlist.joined",
+      data: { test: true, entry: { id: "wl_sample" } },
+    })
+    expect(received[1]).toMatchObject({
+      type: "waitlist.digest",
+      data: { userId: null, count: 25 },
+    })
   })
 
   it("rejects, lists, pages, imports and refuses a clashing id", async () => {

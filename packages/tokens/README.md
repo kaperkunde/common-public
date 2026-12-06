@@ -259,7 +259,7 @@ becomes its status class's (a 409 is `conflict`) with the center's own message.
 ### Webhooks
 
 The center posts signed events (`grant.received`, `purchase.completed`,
-`purchase.refunded`, `purchase.refund_failed`, `balance.low`, `balance.empty`, `autorefill.failed`, `grant.expired`, `waitlist.accepted`). Verify
+`purchase.refunded`, `purchase.refund_failed`, `balance.low`, `balance.empty`, `autorefill.failed`, `grant.expired`, `waitlist.accepted`, `waitlist.joined`, `waitlist.digest`). Verify
 the **raw body**, then handle idempotently on `event.id`: deliveries repeat
 and arrive out of order.
 
@@ -286,6 +286,17 @@ toleranceSeconds })` returns the typed event or throws a
 `WebhookVerificationError` (`reason`: `malformed`, `signature`, `stale`,
 `body`); the compare is constant-time and the tolerance 300 s. In the pages
 router use `nodeHandler(webhookRoute(…))` with `bodyParser: false`.
+
+**Sign-up alerts.** For an app the admin has opted in (`signupMail`), the center sends the
+admin's sign-up notice as a webhook and lets the app mail its own admins in its own brand:
+`waitlist.joined` (`data.entry`, `data.waiting`, `data.reviewUrl`; `data.test` on the admin's
+test send) per sign-up, and `waitlist.digest` (counts only, no personal data) when more than 20
+were due at once. They are never sent for imports or for the admin's own accept or reject.
+`webhookRoute` answers `token-handled: 1` (`TOKEN_HEADERS.handled`) when a handler for the
+type ran and returned; the center counts a 2xx without it as a failed attempt for these two
+types, and after three failed attempts (about six minutes) mails the admin itself. So an app
+that is opted in but on an older package, or with no handler, loses nothing. The handlers are
+`signupAlertHandlers` in [`@kaperkunde/waitlist`](../waitlist).
 
 ## Waiting list
 
@@ -552,6 +563,8 @@ Test controls (no auth; the real center has none of these):
 | `GET /stub/checkout/:purchaseId`                                                                                               | The "Stripe page": pays, credits, sends `purchase.completed`, 303 back                                                                                                                                                                                                                                                                    |
 | `GET /stub/card/:userId?to=`                                                                                                   | Saves a Visa ending 4242 and redirects to `to`                                                                                                                                                                                                                                                                                            |
 | `POST /stub/waitlist/mode {"mode":"open"}`                                                                                     | The app's list is open (`"waiting"`, the default)                                                                                                                                                                                                                                                                                         |
+| `POST /stub/waitlist/mode {"signupMail":true}`                                                                                 | An opted-in app: a join of a new entry sends a signed `waitlist.joined` (`mode` and `signupMail` may be sent together or alone). A 2xx without `token-handled: 1` counts as failed and is retried                                                                                                                                         |
+| `POST /stub/waitlist/alert {"entryId"?,"test"?,"digest"?}`                                                                     | Send `waitlist.joined` for a stored entry, for a made-up sample (`test: true`, as the admin's test send), or a `waitlist.digest` (`digest: true`, `count`?)                                                                                                                                                                               |
 | `POST /stub/waitlist/bonus {"bonus":[{"provider","micros","expiresAt"?}]}`                                                     | The default bonus given on every acceptance other than `admin`, and used by `accept` when it names none                                                                                                                                                                                                                                   |
 | `POST /stub/waitlist/accept {"entryId","bonus"?}`                                                                              | Accept as the admin: signed `waitlist.accepted`, then `grant.received` per bonus row; returns the entry                                                                                                                                                                                                                                   |
 | `POST /stub/waitlist/reject {"entryId"}`                                                                                       | Reject a waiting entry (nothing is sent)                                                                                                                                                                                                                                                                                                  |
