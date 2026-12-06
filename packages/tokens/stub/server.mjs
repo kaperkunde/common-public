@@ -209,6 +209,11 @@ export function startStub(options = {}) {
       referrals: [],
       program: null,
       allowances: new Map(),
+      // Statistics: every event an app posted and the funnels and pages it declared.
+      stats: {
+        events: [],
+        config: { funnels: [], pages: { home: [], lead: [], ignore: [] } },
+      },
       mode: {
         down: false,
         providerError: false,
@@ -2028,6 +2033,64 @@ export function startStub(options = {}) {
         entry: entry ? entryJson(entry) : null,
       })
     }
+    if (p === "/api/v1/stats/events" && m === "POST") {
+      const events = body.events
+      if (!Array.isArray(events) || events.length > 500)
+        return fail(
+          res,
+          "invalid_request",
+          "events must be an array of at most 500.",
+          "api",
+          { path: "events" },
+        )
+      const reasons = {
+        unknown_host: 0,
+        invalid: 0,
+        too_old: 0,
+        duplicate: 0,
+        disabled: 0,
+      }
+      let accepted = 0
+      for (const e of events) {
+        if (
+          !e ||
+          typeof e !== "object" ||
+          typeof e.host !== "string" ||
+          !e.host ||
+          typeof e.path !== "string" ||
+          !["pageview", "event"].includes(e.kind)
+        ) {
+          reasons.invalid += 1
+        } else if (e.id && state.stats.events.some((x) => x.id === e.id)) {
+          reasons.duplicate += 1
+        } else {
+          state.stats.events.push({ ...e, receivedAt: now() })
+          accepted += 1
+        }
+      }
+      return json(res, 202, {
+        accepted,
+        dropped: events.length - accepted,
+        reasons,
+      })
+    }
+    if (p === "/api/v1/stats/config" && (m === "PUT" || m === "GET")) {
+      if (m === "PUT") {
+        if (!Array.isArray(body.funnels))
+          return fail(
+            res,
+            "invalid_request",
+            "funnels must be an array.",
+            "api",
+            { path: "funnels" },
+          )
+        state.stats.config = {
+          funnels: body.funnels,
+          pages: body.pages ?? state.stats.config.pages,
+        }
+      }
+      return json(res, 200, state.stats.config)
+    }
     if (p === "/api/v1/waitlist" && m === "POST") {
       const out = upsertEntry(body)
       if (out.error)
@@ -2411,6 +2474,7 @@ export function startStub(options = {}) {
       Object.assign(state.mode, body)
       return json(res, 200, state.mode)
     }
+    if (url.pathname === "/stub/stats") return json(res, 200, state.stats)
     if (url.pathname === "/stub/state")
       return json(res, 200, {
         users: [...state.users.values()].map((u) => balance(u)),

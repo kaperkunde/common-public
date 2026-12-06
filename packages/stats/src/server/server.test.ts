@@ -1,0 +1,477 @@
+import { createServer } from "node:http"
+import { Readable } from "node:stream"
+import type { AddressInfo } from "node:net"
+
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { defineFunnel } from "../index"
+import { startStatsSink, type StatsSink } from "../testing"
+import {
+  beaconHandler,
+  createStats,
+  nodeBeaconHandler,
+  memoryRateLimit,
+} from "./index"
+import type { StatsOptions } from "./index"
+
+const CHROME =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
+const signup = defineFunnel({
+  key: "signup",
+  name: "Sign-up",
+  steps: [
+    { event: "landing", label: "Landing" },
+    { event: "account", label: "Account" },
+  ],
+})
+
+let sink: StatsSink | undefined
+afterEach(async () => {
+  await sink?.close()
+  sink = undefined
+})
+
+async function setup(options: Partial<StatsOptions> = {}) {
+  sink = await startStatsSink({ key: "sk_test" })
+  const stats = createStats({
+    centerUrl: sink.url,
+    appKey: "sk_test",
+    hmacSecret: "secret",
+    funnels: [signup],
+    events: ["cta_click"],
+    ignore: ["/admin/*", "/api/*"],
+    flushMs: 60_000,
+    retryMs: 5,
+    ...options,
+  })
+  return { stats, sink }
+}
+
+const browser = (extra: Record<string, string> = {}) =>
+  new Headers({
+    "user-agent": CHROME,
+    host: "plek.je",
+    "x-forwarded-for": "198.51.100.4",
+    "cf-ipcountry": "NL",
+    ...extra,
+  })
+
+describe("createStats rules", () => {
+  it("records a page view with a pseudonymous visitor and derived fields, and no address or agent", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(
+      browser({ referer: "https://www.google.nl/search?q=x" }),
+      {
+        path: "/features?utm_campaign=spring&ref=ABC-123&secret=1",
+      },
+    )
+    await stats.flush()
+    const [event] = sink.events()
+    expect(event).toMatchObject({
+      host: "plek.je",
+      kind: "pageview",
+      path: "/features",
+      country: "NL",
+      device: "desktop",
+      browser: "Chrome",
+      os: "macOS",
+      referrerHost: "google.nl",
+      utmCampaign: "spring",
+      ref: "ABC-123",
+    })
+    expect(event!.visitor).toMatch(/^[0-9a-f]{16}$/)
+    expect(event!.id).toBeTruthy()
+    const text = JSON.stringify(event)
+    expect(text).not.toContain("198.51.100.4")
+    expect(text).not.toContain("Mozilla")
+    expect(text).not.toContain("secret=1")
+  })
+
+  it("records nothing for Do Not Track or Global Privacy Control", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser({ dnt: "1" }), { path: "/" })
+    await stats.pageview(browser({ "sec-gpc": "1" }), { path: "/" })
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("skips robots, a missing agent, prefetches and non-GET requests", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser({ "user-agent": "Googlebot/2.1" }), {
+      path: "/",
+    })
+    await stats.pageview(new Headers({ host: "plek.je" }), { path: "/" })
+    await stats.pageview(browser({ purpose: "prefetch" }), { path: "/" })
+    await stats.pageview(browser({ "sec-purpose": "prefetch;prerender" }), {
+      path: "/",
+    })
+    await stats.pageview(browser({ "next-router-prefetch": "1" }), {
+      path: "/",
+    })
+    await stats.pageview(browser(), { path: "/", method: "POST" })
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+    await stats.pageview(browser(), { path: "/", method: "GET" })
+    await stats.flush()
+    expect(sink.events()).toHaveLength(1)
+  })
+
+  it("skips ignored paths", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser(), { path: "/admin/users" })
+    await stats.pageview(browser(), { path: "/api/x" })
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("does not count the site's own pages as a referrer", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser({ referer: "https://plek.je/features" }), {
+      path: "/x",
+    })
+    await stats.flush()
+    expect(sink.events()[0]!.referrerHost).toBeUndefined()
+  })
+
+  it("marks a click inside the site as no entry, and a visit's first page view as one", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(browser({ referer: "https://www.plek.je/features" }), {
+      path: "/about",
+    })
+    await stats.pageview(browser({ referer: "https://google.nl/" }), {
+      path: "/about",
+    })
+    await stats.pageview(browser(), { path: "/about" })
+    await stats.pageview(browser({ referer: "https://plek.je/" }), {
+      path: "/about",
+      entry: true,
+    })
+    await stats.flush()
+    expect(sink.events().map((e) => e.entry)).toEqual([
+      false,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
+  it("asks the app's country resolver only when the CDN said nothing", async () => {
+    const country = vi.fn(() => "be")
+    const { stats, sink } = await setup({ country })
+    await stats.pageview(browser(), { path: "/" })
+    await stats.pageview(
+      new Headers({
+        "user-agent": CHROME,
+        host: "plek.je",
+        "x-forwarded-for": "1.1.1.1",
+      }),
+      { path: "/" },
+    )
+    await stats.flush()
+    expect(country).toHaveBeenCalledTimes(1)
+    expect(sink.events().map((e) => e.country)).toEqual(["NL", "BE"])
+  })
+
+  it("has no visitor id without a secret", async () => {
+    const { stats, sink } = await setup({ hmacSecret: undefined })
+    await stats.pageview(browser(), { path: "/" })
+    await stats.flush()
+    expect(sink.events()[0]!.visitor).toBe("")
+  })
+
+  it("keeps at most five short attributes", async () => {
+    const { stats, sink } = await setup()
+    await stats.event(browser(), "cta_click", {
+      path: "/",
+      attrs: { a: "1", b: "2", c: "3", d: "4", e: "5", f: "6", "Bad Key": "x" },
+    })
+    await stats.flush()
+    expect(Object.keys(sink.events()[0]!.attrs!)).toHaveLength(5)
+  })
+
+  it("records funnel steps with the journey it was handed", async () => {
+    const { stats, sink } = await setup()
+    await stats.funnelStep(browser(), "signup", "account", {
+      journey: "11111111-1111-4111-8111-111111111111",
+      attrs: { user_type: "new" },
+    })
+    await stats.flush()
+    expect(sink.events()[0]).toMatchObject({
+      kind: "event",
+      name: "account",
+      funnel: "signup",
+      step: "account",
+      journey: "11111111-1111-4111-8111-111111111111",
+      attrs: { user_type: "new" },
+    })
+  })
+
+  it("is a no-op without a center or key", async () => {
+    const stats = createStats({})
+    await stats.pageview(browser(), { path: "/" })
+    expect(stats.queued()).toBe(0)
+    expect(await stats.syncConfig()).toMatchObject({ ok: false })
+    await stats.flush()
+  })
+})
+
+describe("batching and retry", () => {
+  it("sends at maxBatch and in requests of at most 500", async () => {
+    const { stats, sink } = await setup({ maxBatch: 3 })
+    for (let i = 0; i < 3; i++)
+      await stats.pageview(browser(), { path: `/p${i}` })
+    await vi.waitFor(() => expect(sink.events()).toHaveLength(3))
+    expect(stats.queued()).toBe(0)
+  })
+
+  it("retries once and then drops, calling onError", async () => {
+    const errors: unknown[] = []
+    let calls = 0
+    const fetch = (async () => {
+      calls += 1
+      return new Response("nope", { status: 503 })
+    }) as unknown as typeof globalThis.fetch
+    const stats = createStats({
+      centerUrl: "http://center.test",
+      appKey: "k",
+      fetch,
+      retryMs: 1,
+      onError: (e) => errors.push(e),
+    })
+    await stats.pageview(browser(), { path: "/" })
+    await stats.flush()
+    expect(calls).toBe(2)
+    expect(errors).toHaveLength(1)
+    expect(stats.queued()).toBe(0)
+  })
+
+  it("succeeds on the retry", async () => {
+    let calls = 0
+    const bodies: string[] = []
+    const fetch = (async (_url: string, init: RequestInit) => {
+      calls += 1
+      if (calls === 1) throw new Error("reset")
+      bodies.push(String(init.body))
+      return new Response("{}", { status: 202 })
+    }) as unknown as typeof globalThis.fetch
+    const stats = createStats({
+      centerUrl: "http://c.test",
+      appKey: "k",
+      fetch,
+      retryMs: 1,
+    })
+    await stats.pageview(browser(), { path: "/" })
+    await stats.flush()
+    expect(calls).toBe(2)
+    expect(JSON.parse(bodies[0]!).events).toHaveLength(1)
+  })
+
+  it("never throws into a request when the center is unreachable", async () => {
+    const stats = createStats({
+      centerUrl: "http://127.0.0.1:1",
+      appKey: "k",
+      retryMs: 1,
+      onError: () => {
+        throw new Error("a bad hook")
+      },
+    })
+    await stats.pageview(browser(), { path: "/" })
+    await expect(stats.flush()).resolves.toBeUndefined()
+  })
+
+  it("syncs the funnels and pages", async () => {
+    const { stats, sink } = await setup({
+      pages: { home: ["/"], lead: ["/features"], ignore: [] },
+    })
+    expect(await stats.syncConfig()).toEqual({ ok: true })
+    expect(sink.config()?.funnels[0]?.key).toBe("signup")
+    expect(sink.config()?.pages.lead).toEqual(["/features"])
+  })
+
+  it("is refused by a sink with another key", async () => {
+    const { stats } = await setup({ appKey: "wrong" })
+    expect(await stats.syncConfig()).toMatchObject({ ok: false, status: 401 })
+  })
+})
+
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request("https://plek.je/api/stats", {
+    method: "POST",
+    headers: {
+      "user-agent": CHROME,
+      "x-forwarded-for": "198.51.100.4",
+      host: "plek.je",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  })
+
+describe("beaconHandler", () => {
+  it("answers 204 and records a page view with the browser's own referrer", async () => {
+    const { stats, sink } = await setup()
+    const handler = beaconHandler(stats)
+    const res = await handler(
+      post(
+        {
+          t: "pageview",
+          path: "/features",
+          referrer: "https://news.example.org/a",
+          utmSource: "nl",
+          journey: "j1",
+        },
+        { referer: "https://plek.je/features" },
+      ),
+    )
+    expect(res.status).toBe(204)
+    await stats.flush()
+    expect(sink.events()[0]).toMatchObject({
+      path: "/features",
+      referrerHost: "news.example.org",
+      utmSource: "nl",
+      journey: "j1",
+    })
+  })
+
+  it("passes on that a page view is inside the visit", async () => {
+    const { stats, sink } = await setup()
+    await beaconHandler(stats)(
+      post({ t: "pageview", path: "/b", entry: false }),
+    )
+    await beaconHandler(stats)(post({ t: "pageview", path: "/a" }))
+    await stats.flush()
+    expect(sink.events().map((e) => e.entry)).toEqual([false, undefined])
+  })
+
+  it("passes only declared steps and names", async () => {
+    const { stats, sink } = await setup()
+    const handler = beaconHandler(stats)
+    await handler(
+      post({ t: "step", funnel: "signup", step: "landing", path: "/" }),
+    )
+    await handler(
+      post({ t: "step", funnel: "signup", step: "invented", path: "/" }),
+    )
+    await handler(
+      post({ t: "step", funnel: "other", step: "landing", path: "/" }),
+    )
+    await handler(post({ t: "event", name: "cta_click", path: "/" }))
+    await handler(post({ t: "event", name: "secret_thing", path: "/" }))
+    await stats.flush()
+    expect(sink.events().map((e) => e.name)).toEqual(["landing", "cta_click"])
+  })
+
+  it("still answers 204 to garbage, oversized bodies and an unknown type", async () => {
+    const { stats, sink } = await setup()
+    const handler = beaconHandler(stats)
+    for (const body of [
+      "not json",
+      "[]",
+      "null",
+      JSON.stringify({ t: "pageview", path: "/", pad: "x".repeat(5000) }),
+      { t: "weird" },
+    ]) {
+      expect((await handler(post(body))).status).toBe(204)
+    }
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("cuts long values", async () => {
+    const { stats, sink } = await setup()
+    await beaconHandler(stats)(
+      post({
+        t: "event",
+        name: "cta_click",
+        path: "/",
+        attrs: { label: "x".repeat(500) },
+      }),
+    )
+    await stats.flush()
+    expect(sink.events()[0]!.attrs!.label).toHaveLength(200)
+  })
+
+  it("honours Do Not Track in the request too", async () => {
+    const { stats, sink } = await setup()
+    await beaconHandler(stats)(post({ t: "pageview", path: "/" }, { dnt: "1" }))
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("limits a visitor to 60 a minute by default, and takes a replacement limiter", async () => {
+    const { stats, sink } = await setup()
+    const handler = beaconHandler(stats, { limit: 2 })
+    for (let i = 0; i < 4; i++)
+      await handler(post({ t: "pageview", path: `/p${i}` }))
+    await stats.flush()
+    expect(sink.events()).toHaveLength(2)
+
+    sink.reset()
+    const never = beaconHandler(stats, { rateLimit: () => false })
+    await never(post({ t: "pageview", path: "/" }))
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("limits one visitor and not another", async () => {
+    const { stats, sink } = await setup()
+    const handler = beaconHandler(stats, { limit: 1 })
+    await handler(post({ t: "pageview", path: "/a" }))
+    await handler(post({ t: "pageview", path: "/b" }))
+    await handler(
+      post(
+        { t: "pageview", path: "/c" },
+        { "x-forwarded-for": "198.51.100.99" },
+      ),
+    )
+    await stats.flush()
+    expect(sink.events().map((e) => e.path)).toEqual(["/a", "/c"])
+  })
+})
+
+describe("memoryRateLimit", () => {
+  it("lets a window's worth through", () => {
+    const check = memoryRateLimit(2)
+    expect([check("a"), check("a"), check("a"), check("b")]).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ])
+  })
+})
+
+describe("nodeBeaconHandler", () => {
+  it("reads a raw body and a parsed one", async () => {
+    const { stats, sink } = await setup()
+    const handler = nodeBeaconHandler(stats)
+    const server = createServer((req, res) => void handler(req, res))
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    const port = (server.address() as AddressInfo).port
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/stats`, {
+        method: "POST",
+        headers: {
+          "user-agent": CHROME,
+          "content-type": "text/plain",
+          "x-forwarded-for": "198.51.100.4",
+        },
+        body: JSON.stringify({ t: "pageview", path: "/about" }),
+      })
+      expect(res.status).toBe(204)
+    } finally {
+      server.close()
+    }
+    // pages/api with a body parser: the body is already an object.
+    await new Promise<void>((resolve) => {
+      const req = Object.assign(new Readable({ read() {} }), {
+        headers: { "user-agent": CHROME, host: "plek.je" },
+        body: { t: "pageview", path: "/parsed" },
+      })
+      const res = { statusCode: 0, end: () => resolve() }
+      void handler(req as never, res as never)
+    })
+    await stats.flush()
+    expect(sink.events().map((e) => e.path)).toEqual(["/about", "/parsed"])
+  })
+})

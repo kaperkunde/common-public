@@ -363,6 +363,8 @@ await center.forgetReferrals(userId) // account deletion: { links, received, mad
 {allowance, admits, qualifyOn, creditCapPerMonth}`, `POST /stub/referrals/allowance {userId,
 allowance}` and `POST /stub/invites/send {codeId}` (a signed `invite.send`); qualifying sends a
   signed `referral.qualified`.
+- Statistics: the stub accepts `POST /api/v1/stats/events` and `PUT`/`GET /api/v1/stats/config` (what
+  `@kaperkunde/stats` posts), keeps them in memory, and `GET /stub/stats` answers `{ events, config }`.
 
 ## Stable user ids
 
