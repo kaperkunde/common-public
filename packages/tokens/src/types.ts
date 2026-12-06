@@ -87,10 +87,9 @@ export const TOKEN_HEADERS = {
   signature: "token-signature",
   eventId: "token-event-id",
   /**
-   * A **response** header. A receiver answers `token-handled: 1` when a handler for the event's
-   * type ran and returned. For `waitlist.joined` and `waitlist.digest` the center counts a 2xx
-   * without it as a failed attempt (an app on an older package acknowledges and ignores a type
-   * it does not know). Other types are unaffected.
+   * A webhook **response** header (CHANGES 68): `1` when the receiver ran a handler for the event's
+   * type and it returned. For `waitlist.joined` and `waitlist.digest` the center counts a 2xx
+   * without it as a failed attempt; other types ignore it.
    */
   handled: "token-handled",
 } as const
@@ -1057,24 +1056,27 @@ export type WaitlistAcceptedEvent = WebhookEnvelope<
   }
 >
 
-/** A sign-up the admin should hear of (only apps with `signupMail`). The app mails its own admins. */
+/**
+ * A sign-up the admin should hear of (CHANGES 68; only apps with `signupMail`). The app mails its
+ * own admins, in its own brand; the center mails them itself only if the app could not.
+ */
 export type WaitlistJoinedEvent = WebhookEnvelope<
   "waitlist.joined",
   {
     /** `walletUserId ?? externalId ?? null`. */
     userId: string | null
-    /** `status` "waiting", or "accepted" with `via` (open, an invitation…): nothing to do then. */
+    /** `status` "waiting", or "accepted" with `via` (open, an invitation, ...): nothing to do then. */
     entry: WaitlistEntry
     /** People waiting for this app now. */
     waiting: number
     /** The center's admin page for this entry. */
     reviewUrl: string
-    /** The admin's test send: `entry` is a made-up sample. */
+    /** The admin's test send (`send_signup_alert_test`): `entry` is a made-up sample. */
     test?: true
   }
 >
 
-/** More than 20 sign-ups were due at once: one notice instead of one each. No personal data. */
+/** More than 20 sign-ups were due at once: one notice instead of one each. No personal data (CHANGES 68). */
 export type WaitlistDigestEvent = WebhookEnvelope<
   "waitlist.digest",
   {

@@ -931,7 +931,7 @@ export function startStub(options = {}) {
       userId: e.walletUserId ?? e.externalId ?? null,
       entry: entryJson(e),
       waiting: waitingCount(),
-      reviewUrl: `http://tokens.stub/admin/waitlist/${e.id}`,
+      reviewUrl: `https://tokens.example/admin/waitlist?entry=${e.id}`,
       ...extra,
     })
   const acceptEntry = (e, bonus) => {
@@ -2600,31 +2600,31 @@ export function startStub(options = {}) {
     }
     if (url.pathname === "/stub/waitlist/alert") {
       if (body.digest) {
-        const count = Number(body.count) || 21
-        const event = emit("waitlist.digest", {
-          userId: null,
-          count,
-          waitingNew: Number(body.waitingNew ?? count),
-          admittedNew: Number(body.admittedNew ?? 0),
-          waiting: waitingCount(),
-          reviewUrl: "http://tokens.stub/admin/waitlist",
-        })
-        return json(res, 200, { id: event.id, type: event.type })
+        const count = Number(body.count) > 0 ? Number(body.count) : 21
+        return json(
+          res,
+          200,
+          emit("waitlist.digest", {
+            userId: null,
+            count,
+            waitingNew: count,
+            admittedNew: 0,
+            waiting: waitingCount(),
+            reviewUrl: "https://tokens.example/admin/waitlist",
+          }),
+        )
       }
-      let e = body.entryId ? state.waitlist.get(body.entryId) : null
-      if (body.entryId && !e)
-        return fail(res, "not_found", "No such waiting-list entry.")
-      if (!e && body.test) {
+      if (body.test) {
         // A made-up sample that is never stored, as the admin's test send is.
-        e = {
-          id: "wl_sample",
-          email: "sample@example.test",
+        const sample = {
+          id: id("wl"),
+          email: "sample@example.com",
           emailVerified: true,
           externalId: null,
           walletUserId: null,
           displayName: "Sample Person",
-          source: "signup",
-          details: { "How will you use it?": "A test of the sign-up alert." },
+          source: "test",
+          details: {},
           status: "waiting",
           via: null,
           joinedAt: now(),
@@ -2632,17 +2632,13 @@ export function startStub(options = {}) {
           bonus: [],
           inviteCodeId: null,
         }
+        return json(res, 200, emitJoined(sample, { userId: null, test: true }))
       }
-      if (!e)
-        return fail(
-          res,
-          "invalid_request",
-          "Name an entryId, or send test: true, or digest: true.",
-          "api",
-          { path: "entryId" },
-        )
-      const event = emitJoined(e, body.test ? { test: true } : {})
-      return json(res, 200, { id: event.id, type: event.type })
+      const e = body.entryId
+        ? state.waitlist.get(body.entryId)
+        : [...state.waitlist.values()].at(-1)
+      if (!e) return fail(res, "not_found", "No such waiting-list entry.")
+      return json(res, 200, emitJoined(e))
     }
     if (url.pathname === "/stub/waitlist/bonus") {
       state.waitlistSettings.bonus = bonusRows(body.bonus)

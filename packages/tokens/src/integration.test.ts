@@ -740,7 +740,7 @@ describe("the stub's waiting list", () => {
     await until(() => received.length === 2)
     expect(received[0]).toMatchObject({
       type: "waitlist.joined",
-      data: { test: true, entry: { id: "wl_sample" } },
+      data: { test: true, entry: { email: "sample@example.com" } },
     })
     expect(received[1]).toMatchObject({
       type: "waitlist.digest",
