@@ -1,5 +1,11 @@
 # @kaperkunde/tokens
 
+## 0.6.1
+
+### Patch Changes
+
+- 44edaa4: The stand-in center accepts the statistics routes (`POST /api/v1/stats/events`, `PUT` and `GET /api/v1/stats/config`) and answers what arrived on `GET /stub/stats`.
+
 ## 0.6.0
 
 ### Minor Changes
