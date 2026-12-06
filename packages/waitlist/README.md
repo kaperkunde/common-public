@@ -8,14 +8,14 @@ all of it is passed in.
 
 No React, no Next, no Better Auth, so pages-router and app-router apps use it alike.
 
-| Entry                         | What                                                                                                                                                                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@kaperkunde/waitlist`        | `decisionOf`, `bonusMicros`, the invite words (`INVITE_PARAM`, `canonicalCode`, `isCodeShape`, `displayCode`, `inviteFromSearch`, `inviteRefusalText`, `UNCHECKED_TEXT`) and the types (re-exported from `@kaperkunde/tokens`)                     |
-| `@kaperkunde/waitlist/emails` | `waitingListEmail`, `welcomeEmail`, `inviteEmail`, `bonusText`: content for `@kaperkunde/mail`'s mailer                                                                                                                                            |
-| `@kaperkunde/waitlist/server` | `createWaitlist` (`join`, `admitted`, `check`, `checkInvite`, `settle`, `acceptedHandler`, `importAll`, `importInvites`, `referrals`, `referralQualifiedHandler`, `inviteSendHandler`), `referralRoutes`, `shouldCheck`, `bonusAnnouncedByWelcome` |
-| `@kaperkunde/waitlist/react`  | `useReferrals`, `ReferralLink`: the signed-in user's referral links, unstyled (optional peer `react`)                                                                                                                                              |
+| Entry                         | What                                                                                                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kaperkunde/waitlist`        | `decisionOf`, `bonusMicros`, the invite words (`INVITE_PARAM`, `canonicalCode`, `isCodeShape`, `displayCode`, `inviteFromSearch`, `inviteRefusalText`, `UNCHECKED_TEXT`) and the types (re-exported from `@kaperkunde/tokens`)                                            |
+| `@kaperkunde/waitlist/emails` | `waitingListEmail`, `welcomeEmail`, `inviteEmail`, `signupAlertEmail`, `signupDigestEmail`, `bonusText`: content for `@kaperkunde/mail`'s mailer                                                                                                                          |
+| `@kaperkunde/waitlist/server` | `createWaitlist` (`join`, `admitted`, `check`, `checkInvite`, `settle`, `acceptedHandler`, `importAll`, `importInvites`, `referrals`, `referralQualifiedHandler`, `inviteSendHandler`), `referralRoutes`, `shouldCheck`, `bonusAnnouncedByWelcome`, `signupAlertHandlers` |
+| `@kaperkunde/waitlist/react`  | `useReferrals`, `ReferralLink`: the signed-in user's referral links, unstyled (optional peer `react`)                                                                                                                                                                     |
 
-Peers: `@kaperkunde/tokens` ≥ 0.6.0 and `@kaperkunde/mail` ≥ 0.4.0 (types only); `react` ^19 for `/react` only.
+Peers: `@kaperkunde/tokens` ≥ 0.7.0 and `@kaperkunde/mail` ≥ 0.4.0 (types only); `react` ^19 for `/react` only.
 
 ## The flow
 
@@ -251,8 +251,39 @@ brand is the app's own theme.
 - `inviteEmail({ appName, siteUrl, name?, code, url, expiresAt?, intro? })`: "Your <App> invite", the code as a bold run and a "Create your account" button.
 - `bonusText(bonus, unit)`: "5,000,000 lore tokens" in the app's unit, or `null` for no bonus.
 
+## Sign-up alerts
+
+For an app the center has opted in (`signupMail`), the admin's sign-up notice is a webhook and the
+app mails its own admins, in its own brand and from its own address:
+
+```ts
+import { signupAlertHandlers } from "@kaperkunde/waitlist/server"
+
+export const POST = webhookRoute({
+  secret: () => process.env.TOKENS_WEBHOOK_SECRET!,
+  handlers: {
+    ...signupAlertHandlers({
+      appName: "Demo",
+      siteUrl: "https://demo.example",
+      to: () => (process.env.ADMIN_EMAILS ?? "").split(","), // read per event
+      send: (mail) => mailer.sendStrict(mail), // must reject when the mail did not go
+    }),
+    // …the other handlers
+  },
+})
+```
+
+`waitlist.joined` mails each admin a `signupAlertEmail({ appName, siteUrl, entry, waiting, reviewUrl,
+test? })`; `waitlist.digest` (more than 20 at once) a `signupDigestEmail`, counts only. The handler
+throws when `to()` is empty or a send rejects: the route answers 500 without `token-handled`, the
+center retries and, after three failed attempts, mails the admin itself. An event id already
+handled sends nothing (the last 500 are kept in memory; pass `seen` and `remember` for a durable
+check). A partial failure is retried to every admin, so one may get the mail twice.
+
 ## Testing
 
 Run the app against `@kaperkunde/tokens/stub`: `POST /stub/waitlist/accept {entryId}` sends the
-signed `waitlist.accepted` to your webhook, then a `grant.received` per bonus row. See that
+signed `waitlist.accepted` to your webhook, then a `grant.received` per bonus row; `POST
+/stub/waitlist/mode {"signupMail":true}` makes a join send `waitlist.joined`, and `POST
+/stub/waitlist/alert {test?, digest?, entryId?}` sends one on demand. See that
 package's README for the controls.

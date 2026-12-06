@@ -86,6 +86,12 @@ export const TOKEN_HEADERS = {
   /** `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, `${t}.${rawBody}`)>` */
   signature: "token-signature",
   eventId: "token-event-id",
+  /**
+   * A webhook **response** header (CHANGES 68): `1` when the receiver ran a handler for the event's
+   * type and it returned. For `waitlist.joined` and `waitlist.digest` the center counts a 2xx
+   * without it as a failed attempt; other types ignore it.
+   */
+  handled: "token-handled",
 } as const
 
 /** The keys the gateway accepts for the app key: Anthropic SDKs send `x-api-key`, OpenAI SDKs `authorization: Bearer`. */
@@ -911,6 +917,8 @@ export type WebhookEvent =
   | AutoRefillFailedEvent
   | GrantExpiredEvent
   | WaitlistAcceptedEvent
+  | WaitlistJoinedEvent
+  | WaitlistDigestEvent
   | InviteSendEvent
   | ReferralQualifiedEvent
 export type WebhookEventType = WebhookEvent["type"]
@@ -925,6 +933,8 @@ export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = [
   "autorefill.failed",
   "grant.expired",
   "waitlist.accepted",
+  "waitlist.joined",
+  "waitlist.digest",
   "invite.send",
   "referral.qualified",
 ]
@@ -1043,6 +1053,40 @@ export type WaitlistAcceptedEvent = WebhookEnvelope<
     bonus: WaitlistBonus[]
     /** Only for an app with `inviteOnAccept`: the personal invite the acceptance carries. */
     invite?: { code: string; url: string | null; expiresAt: IsoTime }
+  }
+>
+
+/**
+ * A sign-up the admin should hear of (CHANGES 68; only apps with `signupMail`). The app mails its
+ * own admins, in its own brand; the center mails them itself only if the app could not.
+ */
+export type WaitlistJoinedEvent = WebhookEnvelope<
+  "waitlist.joined",
+  {
+    /** `walletUserId ?? externalId ?? null`. */
+    userId: string | null
+    /** `status` "waiting", or "accepted" with `via` (open, an invitation, ...): nothing to do then. */
+    entry: WaitlistEntry
+    /** People waiting for this app now. */
+    waiting: number
+    /** The center's admin page for this entry. */
+    reviewUrl: string
+    /** The admin's test send (`send_signup_alert_test`): `entry` is a made-up sample. */
+    test?: true
+  }
+>
+
+/** More than 20 sign-ups were due at once: one notice instead of one each. No personal data (CHANGES 68). */
+export type WaitlistDigestEvent = WebhookEnvelope<
+  "waitlist.digest",
+  {
+    userId: null
+    count: number
+    waitingNew: number
+    admittedNew: number
+    waiting: number
+    /** The center's waiting-list page. */
+    reviewUrl: string
   }
 >
 

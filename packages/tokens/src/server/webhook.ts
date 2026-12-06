@@ -203,7 +203,8 @@ export type WebhookRouteOptions = {
 
 /**
  * A Web `Request → Response` handler for the center's webhook: verifies, calls
- * the handler for the type, answers 200 (even for a type with no handler),
+ * the handler for the type, answers 200 (even for a type with no handler; with
+ * `token-handled: 1` only when a handler ran and returned),
  * 400 for a bad signature or body and 500 when a handler throws (the center
  * retries 1 m … 24 h, so a handler must be idempotent on `event.id`).
  */
@@ -238,14 +239,20 @@ export function webhookRoute(options: WebhookRouteOptions) {
       }
       return Response.json({ received: true, id: event.id })
     }
+    const handler = options.handlers[event.type] as
+      ((e: WebhookEvent) => void | Promise<void>) | undefined
     try {
-      const handler = options.handlers[event.type] as
-        ((e: WebhookEvent) => void | Promise<void>) | undefined
       await handler?.(event)
     } catch (error) {
       options.onError?.(error, event)
       return Response.json({ error: "handler_failed" }, { status: 500 })
     }
-    return Response.json({ received: true, id: event.id })
+    // `token-handled: 1` says a handler for this type ran and returned: the center asks for it
+    // on the sign-up alerts, so an app on an older package (or with no handler) is not mistaken
+    // for one that mailed its admin.
+    return Response.json(
+      { received: true, id: event.id },
+      handler ? { headers: { [TOKEN_HEADERS.handled]: "1" } } : undefined,
+    )
   }
 }

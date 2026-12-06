@@ -201,7 +201,7 @@ export function startStub(options = {}) {
       // for this app (`mode` waiting|open, the default `bonus` rows).
       waitlist: new Map(),
       aliases: new Map(),
-      waitlistSettings: { mode: "waiting", bonus: [] },
+      waitlistSettings: { mode: "waiting", bonus: [], signupMail: false },
       // Invite codes and referrals: codes by id, redemptions and referrals (a referral is a
       // redemption of a referral link), the app's one referral program and per-user allowances.
       codes: new Map(),
@@ -423,6 +423,7 @@ export function startStub(options = {}) {
   // ------------------------------------------------------------------ webhooks
   const sign = (body, t = Math.floor(Date.now() / 1000)) =>
     `t=${t},v1=${createHmac("sha256", HOOK_SECRET).update(`${t}.${body}`).digest("hex")}`
+  const SIGNUP_ALERTS = new Set(["waitlist.joined", "waitlist.digest"])
   function emit(type, data) {
     const event = {
       id: id("evt"),
@@ -447,6 +448,10 @@ export function startStub(options = {}) {
       })
         .then((r) => {
           if (!r.ok) throw new Error(String(r.status))
+          // The center counts a 2xx without `token-handled: 1` as a failed attempt for the
+          // sign-up alerts, so an app on an older package is not taken for one that mailed.
+          if (SIGNUP_ALERTS.has(type) && r.headers.get("token-handled") !== "1")
+            throw new Error("not handled")
         })
         .catch((e) => {
           if (attempt < 3) {
@@ -917,6 +922,18 @@ export function startStub(options = {}) {
     touch(e)
     return { entry: e, created }
   }
+  const waitingCount = () =>
+    [...state.waitlist.values()].filter((v) => v.status === "waiting").length
+  // `waitlist.joined`: what the real center sends for an app with `signupMail` (the stub sends it
+  // at the join; the center sends it from its notify job, about a minute later).
+  const emitJoined = (e, extra = {}) =>
+    emit("waitlist.joined", {
+      userId: e.walletUserId ?? e.externalId ?? null,
+      entry: entryJson(e),
+      waiting: waitingCount(),
+      reviewUrl: `https://tokens.example/admin/waitlist?entry=${e.id}`,
+      ...extra,
+    })
   const acceptEntry = (e, bonus) => {
     if (e.status === "accepted") return false
     e.status = "accepted"
@@ -2099,6 +2116,8 @@ export function startStub(options = {}) {
         ? redeemAtJoin(out.entry, body.invite)
         : undefined
       settleBonuses(out.entry)
+      if (out.created && state.waitlistSettings.signupMail)
+        emitJoined(out.entry)
       return json(res, out.created ? 201 : 200, {
         entry: entryJson(out.entry),
         created: out.created,
@@ -2562,12 +2581,64 @@ export function startStub(options = {}) {
       return fail(res, "not_found", "No such live lot.")
     }
     if (url.pathname === "/stub/waitlist/mode") {
-      if (body.mode !== "waiting" && body.mode !== "open")
+      if (
+        body.mode !== undefined &&
+        body.mode !== "waiting" &&
+        body.mode !== "open"
+      )
         return fail(res, "invalid_request", "mode is waiting or open.", "api", {
           path: "mode",
         })
-      state.waitlistSettings.mode = body.mode
+      if (body.signupMail !== undefined && typeof body.signupMail !== "boolean")
+        return fail(res, "invalid_request", "signupMail is a boolean.", "api", {
+          path: "signupMail",
+        })
+      if (body.mode !== undefined) state.waitlistSettings.mode = body.mode
+      if (body.signupMail !== undefined)
+        state.waitlistSettings.signupMail = body.signupMail
       return json(res, 200, state.waitlistSettings)
+    }
+    if (url.pathname === "/stub/waitlist/alert") {
+      if (body.digest) {
+        const count = Number(body.count) > 0 ? Number(body.count) : 21
+        return json(
+          res,
+          200,
+          emit("waitlist.digest", {
+            userId: null,
+            count,
+            waitingNew: count,
+            admittedNew: 0,
+            waiting: waitingCount(),
+            reviewUrl: "https://tokens.example/admin/waitlist",
+          }),
+        )
+      }
+      if (body.test) {
+        // A made-up sample that is never stored, as the admin's test send is.
+        const sample = {
+          id: id("wl"),
+          email: "sample@example.com",
+          emailVerified: true,
+          externalId: null,
+          walletUserId: null,
+          displayName: "Sample Person",
+          source: "test",
+          details: {},
+          status: "waiting",
+          via: null,
+          joinedAt: now(),
+          decidedAt: null,
+          bonus: [],
+          inviteCodeId: null,
+        }
+        return json(res, 200, emitJoined(sample, { userId: null, test: true }))
+      }
+      const e = body.entryId
+        ? state.waitlist.get(body.entryId)
+        : [...state.waitlist.values()].at(-1)
+      if (!e) return fail(res, "not_found", "No such waiting-list entry.")
+      return json(res, 200, emitJoined(e))
     }
     if (url.pathname === "/stub/waitlist/bonus") {
       state.waitlistSettings.bonus = bonusRows(body.bonus)
