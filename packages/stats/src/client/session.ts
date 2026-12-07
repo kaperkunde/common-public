@@ -34,11 +34,17 @@ export function optedOut(): boolean {
     globalPrivacyControl?: boolean
     msDoNotTrack?: string
   }
-  const dnt =
-    nav.doNotTrack ??
-    nav.msDoNotTrack ??
-    (window as unknown as { doNotTrack?: string }).doNotTrack
-  return dnt === "1" || dnt === "yes" || nav.globalPrivacyControl === true
+  // Each signal on its own: a browser that answers "unspecified" on one of them
+  // may still say "1" on another.
+  const signals = [
+    nav.doNotTrack,
+    nav.msDoNotTrack,
+    (window as unknown as { doNotTrack?: string }).doNotTrack,
+  ]
+  return (
+    signals.some((v) => v === "1" || v === "yes") ||
+    nav.globalPrivacyControl === true
+  )
 }
 
 function uuid(): string {

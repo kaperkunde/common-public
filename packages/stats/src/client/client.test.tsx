@@ -199,6 +199,38 @@ describe("StatsBeacon", () => {
   })
 })
 
+describe("Do Not Track and Global Privacy Control", () => {
+  const set = (target: object, name: string, value: unknown) =>
+    Object.defineProperty(target, name, { value, configurable: true })
+
+  it.each([
+    ["navigator.doNotTrack 1", () => set(navigator, "doNotTrack", "1")],
+    ["navigator.doNotTrack yes", () => set(navigator, "doNotTrack", "yes")],
+    ["navigator.msDoNotTrack", () => set(navigator, "msDoNotTrack", "1")],
+    ["window.doNotTrack", () => set(window, "doNotTrack", "1")],
+    [
+      "a legacy signal behind an unspecified one",
+      () => {
+        set(navigator, "doNotTrack", "unspecified")
+        set(window, "doNotTrack", "1")
+      },
+    ],
+    [
+      "globalPrivacyControl",
+      () => set(navigator, "globalPrivacyControl", true),
+    ],
+  ])("sends nothing for %s", async (_name, arm) => {
+    arm()
+    mount(<StatsBeacon path="/" funnel={{ key: "signup", step: "landing" }} />)
+    trackStep("signup", "account")
+    track("cta")
+    await settle()
+    expect(sent).toEqual([])
+    set(window, "doNotTrack", undefined)
+    set(navigator, "msDoNotTrack", undefined)
+  })
+})
+
 describe("trackStep and track", () => {
   it("carry the journey, the attributes that have a value and the first touch", async () => {
     window.history.replaceState({}, "", "/register?utm_source=x")

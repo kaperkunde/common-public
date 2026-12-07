@@ -475,3 +475,58 @@ describe("nodeBeaconHandler", () => {
     expect(sink.events().map((e) => e.path)).toEqual(["/about", "/parsed"])
   })
 })
+
+describe("Do Not Track and Global Privacy Control on the server", () => {
+  it("record nothing through the Node handler, whichever way the header is cased", async () => {
+    const { stats, sink } = await setup()
+    const handler = nodeBeaconHandler(stats)
+    const server = createServer((req, res) => void handler(req, res))
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    const port = (server.address() as AddressInfo).port
+    const send = (headers: Record<string, string>, body: object) =>
+      fetch(`http://127.0.0.1:${port}/api/stats`, {
+        method: "POST",
+        headers: {
+          "user-agent": CHROME,
+          "content-type": "text/plain",
+          "x-forwarded-for": "198.51.100.4",
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      })
+    try {
+      for (const headers of [{ DNT: "1" }, { "Sec-GPC": "1" }] as Record<
+        string,
+        string
+      >[]) {
+        await send(headers, { t: "pageview", path: "/a" })
+        await send(headers, {
+          t: "step",
+          funnel: "signup",
+          step: "landing",
+          path: "/a",
+        })
+        await send(headers, { t: "event", name: "cta_click", path: "/a" })
+      }
+      await send({ DNT: "0" }, { t: "pageview", path: "/counted" })
+    } finally {
+      server.close()
+    }
+    await stats.flush()
+    expect(sink.events().map((e) => e.path)).toEqual(["/counted"])
+  })
+
+  it("record nothing for the server-side calls either", async () => {
+    const { stats, sink } = await setup()
+    for (const extra of [{ dnt: "1" }, { "sec-gpc": "1" }] as Record<
+      string,
+      string
+    >[]) {
+      await stats.pageview(browser(extra), { path: "/" })
+      await stats.event(browser(extra), "cta_click", { path: "/" })
+      await stats.funnelStep(browser(extra), "signup", "landing", { path: "/" })
+    }
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+})
