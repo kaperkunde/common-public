@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/stats",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cookie-free visit statistics: the tracker apps run, the ClickHouse store and Ghost readers the Token Center uses, and the charts that draw them.",
   "license": "MIT",
   "type": "module",
