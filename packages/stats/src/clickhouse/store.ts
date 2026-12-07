@@ -333,9 +333,9 @@ SELECT
   argMinIf(source, ts, source != '') AS src,
   argMinIf(country, ts, country != '') AS cty${attrSelect ? ",\n    " + attrSelect : ""}
 FROM ${db}.events
-WHERE site = {site:String} AND journey != ''
+WHERE site = {site:String} AND (visitor != '' OR journey != '')
   AND toDate(ts, 'UTC') BETWEEN {from:Date} AND {to:Date}
-GROUP BY journey
+GROUP BY if(visitor != '', visitor, journey)
 HAVING reached > 0
 )
 GROUP BY reached, src, cty${attrNames.map((n) => `, ${n}`).join("")}
@@ -475,9 +475,9 @@ FROM (
     argMinIf(source, ts, source != '') AS src,
     argMinIf(country, ts, country != '') AS cty
   FROM ${db}.events
-  WHERE site = {site:String} AND journey != ''
+  WHERE site = {site:String} AND (visitor != '' OR journey != '')
     AND toDate(ts, 'UTC') BETWEEN {funnelFrom:Date} AND {to:Date}
-  GROUP BY journey
+  GROUP BY if(visitor != '', visitor, journey)
   HAVING reached > 0
 )
 GROUP BY day, reached, src, cty`,

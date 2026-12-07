@@ -46,8 +46,13 @@ leave the app. No user id exists in the data.**
 - **Query strings** are dropped from the path after `utm_*` and the ref
   parameters are read. A same-site referrer is not a source, and a click inside
   the site is `entry: false`, so it is not counted as "direct".
-- The browser keeps a journey id and the first referrer, tags and code of the
-  tab session in `sessionStorage` only.
+- **The browser keeps nothing**: no cookie, no `localStorage`, no
+  `sessionStorage`, no IndexedDB (a test fails if any entry touches one). The
+  journey id and how the page began live in memory for the life of the page, so a
+  full page load starts again. A funnel's steps across page loads are joined on
+  the server side of the store by the day's hashed visitor id, with the journey
+  standing in only for a visitor the app could not name. A page reached from
+  another page of the same site is not a landing.
 
 ## The tracker
 
@@ -95,7 +100,7 @@ retry, and dropped with a call to `onError` if the center cannot be reached.
 - `stats.pageview(headers, { path, query?, referrer?, entry? })`, `stats.event(headers, name, …)`,
   `stats.funnelStep(headers, funnel, step, { journey, attrs })`: for server code. Hand
   `funnelStep` the browser's `journeyId()` to join the steps the server records to the ones
-  the browser did.
+  the page did; across page loads the store joins them by visitor.
 - `stats.syncConfig()`: declares the funnels and pages to the center
   (`PUT /api/v1/stats/config`), idempotently. Call it at boot.
 - `stats.flush()`: before a process ends.
@@ -143,10 +148,9 @@ export function Beacon() {
 ```
 
 `<StatsBeacon>` sends a page view on mount and on every change of `path` (a
-pages-router app passes `router.asPath`). The first of the tab session carries
-how it began. `funnel` records a step once per tab session at landing.
-`adoptJourney="old_key"` adopts a journey id an app already kept in
-`sessionStorage`, so a tab open across a deploy stays one journey.
+pages-router app passes `router.asPath`). A landing carries
+how the visit began. `funnel` records a step once per page load. `adoptJourney`
+is ignored (nothing is read from the device) and kept only so older callers compile.
 
 ## Funnels
 

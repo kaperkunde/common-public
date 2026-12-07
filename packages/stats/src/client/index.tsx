@@ -2,7 +2,15 @@
 
 import { useEffect } from "react"
 
-import { config, firstTouch, journeyId, once, optedOut, send } from "./session"
+import {
+  config,
+  firstTouch,
+  journeyId,
+  landing,
+  once,
+  optedOut,
+  send,
+} from "./session"
 
 export { journeyId } from "./session"
 
@@ -21,7 +29,8 @@ function here(): string {
 }
 
 /**
- * Records a funnel step for this tab session's journey. The step must be one
+ * Records a funnel step for this page's journey (in memory only; the server
+ * joins a visitor's steps across page loads). The step must be one
  * the app declared in `createStats({ funnels })`, or the server drops it.
  */
 export function trackStep(funnel: string, step: string, attrs?: Attrs): void {
@@ -61,15 +70,14 @@ export type StatsBeaconProps = {
   path: string
   /** Query parameters that may carry an invite or referral code. Default `ref` and `invite`. */
   refParams?: string[]
-  /** A sessionStorage key the app kept its journey id in before: adopted, so a tab open across the deploy stays one journey. */
+  /** @deprecated Ignored: the client keeps nothing on the device, so there is nothing to adopt. */
   adoptJourney?: string
-  /** A step recorded once per tab session on the first page view (a funnel's landing). */
+  /** A step recorded once per page load on its first page view (a funnel's landing); the server counts a visitor once per funnel step, however many loads repeat it. */
   funnel?: { key: string; step: string; attrs?: Attrs }
 }
 
 /**
- * A page view on mount and on every change of `path`: the first of a tab
- * session carries how it began (referrer, campaign tags, invite code). Renders
+ * A page view on mount and on every change of `path`: a landing carries how it began (referrer, campaign tags, invite code). Renders
  * nothing. Records nothing while Do Not Track or Global Privacy Control is on.
  */
 export function StatsBeacon(props: StatsBeaconProps): null {
@@ -84,14 +92,14 @@ export function StatsBeacon(props: StatsBeaconProps): null {
 
   useEffect(() => {
     if (optedOut()) return
-    const landing = once("landing")
+    const isLanding = landing()
     const first = firstTouch()
     send({
       t: "pageview",
       path,
       journey: journeyId(),
-      entry: landing,
-      ...(landing
+      entry: isLanding,
+      ...(isLanding
         ? {
             referrer: first.referrer,
             utmSource: first.utmSource,

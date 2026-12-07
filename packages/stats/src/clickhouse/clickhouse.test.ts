@@ -254,6 +254,11 @@ describe("the store's SQL", () => {
       steps: ["a", "b"],
       k0: "user_type",
     })
+    // A visitor's steps join across page loads; the journey only stands in
+    // for a visitor the app could not name.
+    expect(calls[0]!.query).toContain(
+      "GROUP BY if(visitor != '', visitor, journey)",
+    )
   })
 
   it("writes counted days with a newer version each time", async () => {

@@ -12,6 +12,7 @@ import {
 } from "vitest"
 
 import { StatsBeacon, journeyId, track, trackStep } from "./index"
+import { resetSession } from "./session"
 
 type Sent = Record<string, unknown>
 let sent: Sent[] = []
@@ -26,7 +27,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   sent = []
-  sessionStorage.clear()
+  resetSession()
   window.history.replaceState({}, "", "/")
   Object.defineProperty(navigator, "doNotTrack", {
     value: null,
@@ -105,7 +106,8 @@ describe("StatsBeacon", () => {
     })
     mount(<StatsBeacon path="/" />)
     await settle()
-    expect(sent[0]!.referrer).toBe("")
+    expect(sent[0]).toMatchObject({ entry: false })
+    expect(sent[0]).not.toHaveProperty("referrer")
   })
 
   it("sends nothing under Do Not Track or Global Privacy Control", async () => {
@@ -134,7 +136,7 @@ describe("StatsBeacon", () => {
     expect(sent).toEqual([])
   })
 
-  it("records a landing funnel step once per tab session", async () => {
+  it("records a landing funnel step once per page load", async () => {
     mount(<StatsBeacon path="/" funnel={{ key: "signup", step: "landing" }} />)
     await settle()
     act(() =>
@@ -150,12 +152,33 @@ describe("StatsBeacon", () => {
     })
   })
 
-  it("adopts an earlier journey id so a tab open across a deploy stays one journey", async () => {
-    sessionStorage.setItem("plek_funnel_id", "old-journey-id")
+  it("ignores adoptJourney: nothing is read from the device", async () => {
     mount(<StatsBeacon path="/" adoptJourney="plek_funnel_id" />)
     await settle()
-    expect(sent[0]!.journey).toBe("old-journey-id")
-    expect(journeyId()).toBe("old-journey-id")
+    expect(String(sent[0]!.journey)).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it("starts a new journey on a new page load, and is not a landing when a page of the site sent the visitor", async () => {
+    Object.defineProperty(document, "referrer", {
+      value: "",
+      configurable: true,
+    })
+    mount(<StatsBeacon path="/" />)
+    await settle()
+    expect(sent[0]).toMatchObject({ entry: true })
+    const first = sent[0]!.journey
+
+    act(() => root?.unmount())
+    resetSession()
+    Object.defineProperty(document, "referrer", {
+      value: `${window.location.origin}/`,
+      configurable: true,
+    })
+    mount(<StatsBeacon path="/register" />)
+    await settle()
+    expect(sent[1]).toMatchObject({ entry: false })
+    expect(sent[1]).not.toHaveProperty("referrer")
+    expect(sent[1]!.journey).not.toBe(first)
   })
 
   it("falls back to fetch keepalive when there is no sendBeacon, and posts to the chosen endpoint", async () => {
@@ -197,5 +220,50 @@ describe("trackStep and track", () => {
     })
     expect(sent[0]!.journey).toBe(sent[1]!.journey)
     expect(journeyId()).toBe(sent[0]!.journey)
+  })
+})
+
+describe("nothing is kept on the device", () => {
+  it("never touches cookies, Web Storage or IndexedDB, whatever is called", async () => {
+    const touched: string[] = []
+    const trap = (name: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_t, prop) => {
+            touched.push(`${name}.${String(prop)}`)
+            return undefined
+          },
+          set: (_t, prop) => {
+            touched.push(`${name}.${String(prop)}=`)
+            return true
+          },
+        },
+      )
+    vi.stubGlobal("sessionStorage", trap("sessionStorage"))
+    vi.stubGlobal("localStorage", trap("localStorage"))
+    vi.stubGlobal("indexedDB", trap("indexedDB"))
+    const cookie = vi.spyOn(document, "cookie", "get")
+    const setCookie = vi.spyOn(document, "cookie", "set")
+    window.history.replaceState({}, "", "/?utm_source=x&ref=ABC")
+    mount(
+      <StatsBeacon
+        path="/"
+        adoptJourney="old"
+        funnel={{ key: "signup", step: "landing" }}
+      />,
+    )
+    await settle()
+    act(() => root!.render(<StatsBeacon path="/b" />))
+    await settle()
+    trackStep("signup", "account", { user_type: "new" })
+    track("cta")
+    journeyId()
+    await settle()
+    expect(sent.length).toBeGreaterThan(3)
+    expect(touched).toEqual([])
+    expect(cookie).not.toHaveBeenCalled()
+    expect(setCookie).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })
