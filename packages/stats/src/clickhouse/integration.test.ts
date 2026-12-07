@@ -254,6 +254,33 @@ describe.skipIf(!url)("the store against ClickHouse", () => {
     await old.close()
   })
 
+  it("joins one visitor's steps across page loads when the client sent a different journey each time", async () => {
+    const step = (name: string, journey: string, at: string): StatsEvent => ({
+      host: "plek.je",
+      kind: "event",
+      name,
+      funnel: "signup",
+      step: name,
+      path: "/register",
+      visitor: "abcdef0123456789",
+      journey,
+      ts: at,
+      country: "NL",
+    })
+    await store.insert("joined", [
+      step("landing", "page-1", "2026-12-05T10:00:00.000Z"),
+      step("email", "page-2", "2026-12-05T10:01:00.000Z"),
+      step("account", "page-3", "2026-12-05T10:02:00.000Z"),
+    ])
+    const steps = await store.funnel({
+      site: "joined",
+      funnel: signup,
+      from: "2026-12-05",
+      to: "2026-12-05",
+    })
+    expect(steps.map((s) => s.count)).toEqual([1, 1, 1])
+  })
+
   it("forgets a referral code in the events and the daily rows", async () => {
     const day = { from: "2026-12-05", to: "2026-12-05" }
     expect(
