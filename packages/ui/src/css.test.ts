@@ -104,9 +104,11 @@ describe("Tailwind", () => {
       ".px-\\(--card-slot-px\\)",
       ".border-\\[length\\:var\\(--segment-border-width\\,0px\\)\\]",
     ]) {
-      expect(css.includes(`${rule} {`) || css.includes(`${rule}:`), rule).toBe(
-        true,
-      )
+      // A variant may wrap the selector (`:is(:where(.peer):checked ~ .x) {`).
+      expect(
+        [" {", ":", ")"].some((end) => css.includes(`${rule}${end}`)),
+        rule,
+      ).toBe(true)
     }
     expect(css).toContain("@media (max-width: 560px)")
     expect(css).toContain("env(safe-area-inset-left, 0px)")
