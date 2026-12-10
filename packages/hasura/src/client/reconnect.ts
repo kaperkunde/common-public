@@ -24,6 +24,19 @@ export type ReconnectPolicy = {
   staleAfterMs: number
   /** Return events closer together than this are one return. */
   coalesceMs: number
+  /**
+   * Never give up for want of tries, time or a network: keep trying, every last delay, while the
+   * page is visible, and leave the subscriptions parked (the screen as it is) until it is back.
+   * For a page that must outlive a dead zone (media playing in a car, say). A token that cannot
+   * be had still gives up.
+   */
+  persistent: boolean
+  /**
+   * An open socket on which the server has answered a ping, silent this long while the page is
+   * visible, is dead without knowing it (a phone's network came back on another address) and is
+   * closed so the round brings it back.
+   */
+  deadAfterMs: number
 }
 
 export const DEFAULT_RECONNECT_POLICY: ReconnectPolicy = {
@@ -32,6 +45,8 @@ export const DEFAULT_RECONNECT_POLICY: ReconnectPolicy = {
   delaysMs: [0, 1_000, 2_000, 4_000, 6_000],
   staleAfterMs: 45_000,
   coalesceMs: 1_000,
+  persistent: false,
+  deadAfterMs: 25_000,
 }
 
 export const reconnectPolicy = (
@@ -75,8 +90,17 @@ export const nextLossStep = (input: {
   const policy = input.policy ?? DEFAULT_RECONNECT_POLICY
   if (input.refused) return { kind: "give-up", reason: "refused" }
   if (!input.page.visible) return { kind: "wait" }
-  if (!input.page.online) return { kind: "give-up", reason: "offline" }
   const round = input.round
+  if (policy.persistent) {
+    // Offline: the slowest pace, until `online` (a return) or the next try finds it back.
+    if (!input.page.online)
+      return {
+        kind: "retry",
+        delayMs: delayFor(policy.delaysMs.length - 1, policy),
+      }
+    return { kind: "retry", delayMs: delayFor(round?.attempts ?? 0, policy) }
+  }
+  if (!input.page.online) return { kind: "give-up", reason: "offline" }
   if (!round) return { kind: "retry", delayMs: delayFor(0, policy) }
   if (round.attempts >= policy.maxAttempts)
     return { kind: "give-up", reason: "attempts" }
@@ -88,6 +112,25 @@ export const nextLossStep = (input: {
 }
 
 export type SocketState = "idle" | "connecting" | "open" | "closed"
+
+/**
+ * Whether an open socket is dead without knowing it: the server has shown it answers pings
+ * (`answersPings`), yet nothing has arrived for `deadAfterMs` while the page is visible. A server
+ * that never answers a ping is left alone: a quiet subscription is not a dead one.
+ */
+export const socketLooksDead = (input: {
+  page: PageState
+  socket: SocketState
+  answersPings: boolean
+  lastActivityAt: number
+  now: number
+  policy?: ReconnectPolicy
+}): boolean => {
+  const policy = input.policy ?? DEFAULT_RECONNECT_POLICY
+  if (!input.page.visible || input.socket !== "open" || !input.answersPings)
+    return false
+  return input.now - input.lastActivityAt >= policy.deadAfterMs
+}
 
 /**
  * What a return to the page (visible again, restored from the back-forward
