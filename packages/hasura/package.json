@@ -10,7 +10,7 @@
     "directory": "packages/hasura"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.24.0"
   },
   "sideEffects": false,
   "files": [
@@ -44,10 +44,10 @@
     "yaml": "2.9.1"
   },
   "peerDependencies": {
-    "@apollo/client": "^3.13.0",
-    "graphql": "^16.10.0",
-    "graphql-ws": "^6.0.0",
-    "react": "^19.0.0"
+    "@apollo/client": "^3.14.1",
+    "graphql": "^16.15.0",
+    "graphql-ws": "^6.4.3",
+    "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
     "@apollo/client": {
@@ -64,13 +64,13 @@
     }
   },
   "devDependencies": {
-    "@apollo/client": "3.13.5",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.7",
-    "graphql": "16.10.0",
-    "graphql-ws": "6.0.4",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "@apollo/client": "3.14.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "graphql": "16.15.0",
+    "graphql-ws": "6.4.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "publishConfig": {
     "access": "public",
