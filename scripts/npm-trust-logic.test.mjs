@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest"
 import {
   decide,
   matchesTrust,
+  authRequest,
   npmIsNew,
   parseArgs,
+  parseTrustCreated,
   parseTrustList,
+  readNpmJson,
   redact,
   trustArgs,
 } from "./npm-trust-logic.mjs"
@@ -141,5 +144,79 @@ describe("parseArgs", () => {
     })
     expect(parseArgs(["--first-publish"]).error).toBeTruthy()
     expect(parseArgs(["--nope"]).error).toBeTruthy()
+  })
+})
+
+describe("npm notices around the JSON", () => {
+  const notice =
+    "npm notice Security: tokens that bypass 2FA are enabled for this account\n"
+  it("reads the list past a notice line", () => {
+    const list = JSON.stringify([{ ...good, type: "github" }])
+    expect(parseTrustList(`${notice}${list}\n`).ok).toBe(true)
+    expect(parseTrustList(`${list}\n${notice}`).ok).toBe(true)
+    expect(parseTrustList(`${notice}[]\n`)).toEqual({ ok: true, entries: [] })
+  })
+  it("reads JSON preceded by other text", () => {
+    expect(readNpmJson('hello\n{"a": 1}')).toEqual({
+      ok: true,
+      data: { a: 1 },
+    })
+    expect(readNpmJson(notice).ok).toBe(false)
+  })
+})
+
+describe("authRequest", () => {
+  const eotp = JSON.stringify({
+    error: {
+      code: "EOTP",
+      summary: "This operation requires a one-time password.",
+      authUrl: "https://www.npmjs.com/auth/cli/abc",
+      doneUrl: "https://registry.npmjs.org/-/v1/done?authId=abc",
+    },
+  })
+  it("finds the address in the EOTP answer, with or without a notice", () => {
+    expect(authRequest(eotp)).toEqual({
+      authUrl: "https://www.npmjs.com/auth/cli/abc",
+    })
+    expect(authRequest(`npm notice hi\n${eotp}\n`)?.authUrl).toContain("abc")
+    expect(authRequest("", eotp)?.authUrl).toContain("abc")
+  })
+  it("is undefined for anything else", () => {
+    expect(authRequest("[]")).toBeUndefined()
+    expect(authRequest('{"error":{"code":"E404"}}')).toBeUndefined()
+    expect(authRequest("")).toBeUndefined()
+  })
+  it("keeps an EOTP answer from reading as a list", () => {
+    expect(parseTrustList(eotp)).toEqual({
+      ok: false,
+      reason: "needs a one-time password",
+    })
+  })
+})
+
+describe("parseTrustCreated", () => {
+  const out =
+    "Trust configuration created successfully for @kaperkunde/ai with the following settings: type: github, id: 4f1c-22, file: release.yml, repository: kaperkunde/common-public, permissions: publish, stage publish"
+  it("reads the success text", () => {
+    expect(parseTrustCreated(out)).toEqual({
+      ok: true,
+      name: "@kaperkunde/ai",
+      type: "github",
+      id: "4f1c-22",
+      file: "release.yml",
+      repository: "kaperkunde/common-public",
+    })
+  })
+  it("reads it across lines and past a notice", () => {
+    const multi = `npm notice x\n${out.replace(/, /g, "\n")}`
+    expect(parseTrustCreated(multi)).toMatchObject({
+      ok: true,
+      file: "release.yml",
+      repository: "kaperkunde/common-public",
+    })
+  })
+  it("refuses anything else", () => {
+    expect(parseTrustCreated("").ok).toBe(false)
+    expect(parseTrustCreated("EOTP").ok).toBe(false)
   })
 })

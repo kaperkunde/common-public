@@ -9,6 +9,13 @@
 //                                             a package npm does not have yet
 //
 // An existing trust is never changed or revoked. An unclear answer stops the run.
+//
+// npm asks for a one-time password (web 2FA) even for `trust list`. In a real
+// terminal npm waits for you to approve in the browser; with "skip for 5 minutes"
+// ticked, every later call goes through, so the reads and the writes share one
+// approval. Run from anything else, npm answers an EOTP error instead: the
+// script prints its authUrl once and stops, telling you to run it in a terminal.
+// Only npm's stdout is read; "npm notice" lines are ignored.
 
 import { spawnSync } from "node:child_process"
 import {
@@ -25,9 +32,11 @@ import { createInterface } from "node:readline/promises"
 import { fileURLToPath } from "node:url"
 import {
   REPO,
+  authRequest,
   decide,
   npmIsNew,
   parseArgs,
+  parseTrustCreated,
   parseTrustList,
   redact,
   trustArgs,
@@ -43,6 +52,46 @@ const npm = (args, options = {}) => {
     stdout: r.stdout ?? "",
     stderr: r.stderr ?? "",
   }
+}
+
+const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
+const announced = new Set()
+
+/**
+ * Runs npm, and when it wants a one-time password: prints the approval address
+ * once and, in a terminal, waits for Enter and tries again; otherwise stops and
+ * says to run the script in a real terminal.
+ */
+const npmAuthed = async (args, options = {}) => {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = npm(args, {
+      stdio: ["inherit", "pipe", interactive ? "inherit" : "pipe"],
+      ...options,
+    })
+    const need = authRequest(r.stdout, r.stderr)
+    if (!need) return r
+    const url = need.authUrl ?? "(npm gave no address; use your authenticator)"
+    if (!announced.has(url)) {
+      announced.add(url)
+      console.error(`npm-trust: npm needs your approval (2FA). Open:\n  ${url}`)
+      console.error(
+        'Tick "skip 2FA for 5 minutes" so the other calls go through.',
+      )
+    }
+    if (!interactive) {
+      console.error(
+        "npm-trust: run this in a real terminal (npm waits for the approval there), then again.",
+      )
+      process.exit(3)
+    }
+    const rl = createInterface({ input: process.stdin, output: process.stdout })
+    try {
+      await rl.question("Press Enter once approved: ")
+    } finally {
+      rl.close()
+    }
+  }
+  return { status: 1, stdout: "", stderr: "npm kept asking for approval" }
 }
 
 const packages = () =>
@@ -137,7 +186,7 @@ for (const name of names) {
   }
   let list
   if (exists) {
-    const r = npm(["trust", "list", name, "--json"])
+    const r = await npmAuthed(["trust", "list", name, "--json"])
     list =
       r.status === 0
         ? parseTrustList(r.stdout)
@@ -183,7 +232,7 @@ const pause = async () => {
 }
 const addTrust = async (name) => {
   await pause()
-  const r = npm(trustArgs(name), { stdio: ["inherit", "pipe", "pipe"] })
+  const r = await npmAuthed(trustArgs(name))
   if (r.status !== 0)
     throw new Error(
       redact(r.stderr || r.stdout)
@@ -191,6 +240,11 @@ const addTrust = async (name) => {
         .split("\n")
         .slice(0, 3)
         .join(" | "),
+    )
+  const made = parseTrustCreated(r.stdout)
+  if (!made.ok)
+    console.log(
+      `${name}: npm's answer was not recognised; check npm trust list`,
     )
 }
 
@@ -213,10 +267,10 @@ for (const p of plan) {
       const dir = placeholder(p.name)
       try {
         await pause()
-        const r = npm(["publish", "--access", "public", "--provenance=false"], {
-          cwd: dir,
-          stdio: ["inherit", "pipe", "pipe"],
-        })
+        const r = await npmAuthed(
+          ["publish", "--access", "public", "--provenance=false"],
+          { cwd: dir },
+        )
         if (r.status !== 0)
           throw new Error(
             redact(r.stderr || r.stdout)
