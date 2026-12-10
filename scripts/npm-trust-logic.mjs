@@ -30,6 +30,77 @@ const LIST_KEYS = [
   "results",
 ]
 
+/**
+ * Reads the JSON in what npm printed on stdout. npm may put "npm notice ..."
+ * lines around it (for example the one about bypassing 2FA); those are not part
+ * of the answer. Returns { ok: true, data } or { ok: false, reason }.
+ */
+export const readNpmJson = (stdout) => {
+  const lines = String(stdout ?? "")
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*npm (notice|warn|info|http)\b/i.test(l))
+  const text = lines.join("\n").trim()
+  if (text === "") return { ok: false, reason: "empty answer" }
+  try {
+    return { ok: true, data: JSON.parse(text) }
+  } catch {
+    // Something else may precede the JSON: try from its first line.
+  }
+  const start = lines.findIndex((l) => /^\s*[[{]/.test(l))
+  if (start >= 0) {
+    try {
+      return { ok: true, data: JSON.parse(lines.slice(start).join("\n")) }
+    } catch {
+      // fall through
+    }
+  }
+  return { ok: false, reason: "not JSON" }
+}
+
+/**
+ * Does npm's answer say it needs a one-time password (web 2FA)? Non-interactive
+ * npm answers {"error":{"code":"EOTP","authUrl":...}} instead of waiting.
+ * Returns { authUrl?: string } or undefined. Reads stdout and then stderr.
+ */
+export const authRequest = (stdout, stderr = "") => {
+  for (const text of [stdout, stderr]) {
+    const r = readNpmJson(text)
+    if (!r.ok || !isObject(r.data)) continue
+    const err = isObject(r.data.error) ? r.data.error : r.data
+    if (err.code === "EOTP") {
+      return {
+        authUrl:
+          typeof err.authUrl === "string" && err.authUrl !== ""
+            ? err.authUrl
+            : undefined,
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * Reads the success text of `npm trust github`: "Trust configuration created
+ * successfully for <pkg> with the following settings: type: github, id: ...,
+ * file: release.yml, repository: owner/name, permissions: publish, ...".
+ * Returns { ok: true, name, type, id, file, repository } or { ok: false }.
+ */
+export const parseTrustCreated = (stdout) => {
+  const text = String(stdout ?? "")
+  const head = /Trust configuration created successfully for (\S+)/.exec(text)
+  if (!head) return { ok: false }
+  const field = (key) =>
+    new RegExp(`(?:^|[\\s,])${key}:\\s*([^\\s,]+)`, "m").exec(text)?.[1]
+  return {
+    ok: true,
+    name: head[1],
+    type: field("type"),
+    id: field("id"),
+    file: field("file"),
+    repository: field("repository"),
+  }
+}
+
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 
 const first = (o, keys) => {
@@ -65,14 +136,11 @@ export const normalizeEntry = (raw) => {
  * clearly a list (or an empty answer) is never guessed at.
  */
 export const parseTrustList = (stdout) => {
-  const text = String(stdout ?? "").trim()
-  if (text === "") return { ok: false, reason: "empty answer" }
-  let data
-  try {
-    data = JSON.parse(text)
-  } catch {
-    return { ok: false, reason: "not JSON" }
-  }
+  const read = readNpmJson(stdout)
+  if (!read.ok) return read
+  const data = read.data
+  if (authRequest(stdout))
+    return { ok: false, reason: "needs a one-time password" }
   let list
   if (Array.isArray(data)) list = data
   else if (isObject(data)) {
