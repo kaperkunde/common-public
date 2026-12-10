@@ -10,7 +10,7 @@
     "directory": "packages/waitlist"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.24.0"
   },
   "sideEffects": false,
   "files": [
@@ -45,17 +45,17 @@
   "peerDependencies": {
     "@kaperkunde/mail": ">=0.4.1",
     "@kaperkunde/tokens": ">=0.7.0",
-    "react": "^19.0.0"
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@kaperkunde/mail": "workspace:*",
     "@kaperkunde/tokens": "workspace:*",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
-    "nodemailer": "10.3.1",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "nodemailer": "10.6.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "publishConfig": {
     "access": "public",

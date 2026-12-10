@@ -10,7 +10,7 @@
     "directory": "packages/pcpgg-protocol"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24.24.0"
   },
   "sideEffects": false,
   "files": [
@@ -38,10 +38,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "ws": "^8.18.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@types/ws": "^8.18.1"
+    "@types/ws": "^8.18.2"
   },
   "publishConfig": {
     "access": "public",
