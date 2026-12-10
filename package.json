@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r --filter \"./packages/*\" typecheck",
     "test": "vitest run --passWithNoTests",
     "changeset": "changeset",
+    "trust:setup": "node scripts/npm-trust.mjs",
     "release": "pnpm build && changeset publish"
   },
   "devDependencies": {

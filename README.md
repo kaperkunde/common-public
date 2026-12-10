@@ -53,3 +53,20 @@ pnpm changeset        # in every pull request that changes a package
 
 Releases are automatic: merging to `main` opens or updates a "Version
 packages" pull request; merging that publishes to npm.
+
+## New package
+
+A package's first release needs npm's trusted publishing set up for it, by
+hand, once. A missing trust fails the release with `E404 Not Found - PUT`.
+`pnpm trust:setup` does the clicking: it checks every public package in
+`packages/`, adds the missing trust for `release.yml` and leaves existing ones
+alone (`--dry-run` prints the plan; `--first-publish <pkg>` publishes a `0.0.0`
+placeholder for a package npm does not have yet, then adds its trust).
+
+1. Run it from claude-dev, after `npm login --auth-type=web`.
+2. Approve the one web 2FA and tick "skip two-factor authentication for the
+   next 5 minutes".
+3. Run it just before the first release: a new trust that has not published
+   within 2 days expires.
+
+It needs a person at the keyboard and is never run in CI.
