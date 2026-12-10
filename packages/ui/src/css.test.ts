@@ -104,9 +104,11 @@ describe("Tailwind", () => {
       ".px-\\(--card-slot-px\\)",
       ".border-\\[length\\:var\\(--segment-border-width\\,0px\\)\\]",
     ]) {
-      // A variant may wrap the selector (`:is(:where(.peer):checked ~ .x) {`).
+      // Tailwind 4.3.5 writes a peer variant as `:is(:where(.peer):checked ~ .rule)`.
       expect(
-        [" {", ":", ")"].some((end) => css.includes(`${rule}${end}`)),
+        css.includes(`${rule} {`) ||
+          css.includes(`${rule}:`) ||
+          css.includes(`~ ${rule})`),
         rule,
       ).toBe(true)
     }
