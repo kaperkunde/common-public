@@ -50,7 +50,7 @@
     "remark-gfm": "^4.0.1"
   },
   "peerDependencies": {
-    "@kaperkunde/legal-docs": "^1.0.68",
+    "@kaperkunde/legal-docs": "^1.0.75",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
