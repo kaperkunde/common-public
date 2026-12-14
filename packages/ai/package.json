@@ -38,10 +38,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "@ai-sdk/anthropic": "^4.0.115",
-    "@ai-sdk/openai-compatible": "^3.0.100",
+    "@ai-sdk/anthropic": "^4.0.119",
+    "@ai-sdk/openai-compatible": "^3.0.104",
     "@kaperkunde/security": ">=0.5.0",
-    "ai": "^7.1.1"
+    "ai": "^7.1.4"
   },
   "peerDependenciesMeta": {
     "@ai-sdk/anthropic": {
@@ -49,10 +49,10 @@
     }
   },
   "devDependencies": {
-    "@ai-sdk/anthropic": "4.0.115",
-    "@ai-sdk/openai-compatible": "3.0.100",
+    "@ai-sdk/anthropic": "4.0.119",
+    "@ai-sdk/openai-compatible": "3.0.104",
     "@kaperkunde/security": "workspace:*",
-    "ai": "7.1.1",
+    "ai": "7.1.4",
     "zod": "4.6.7"
   },
   "publishConfig": {
