@@ -34,27 +34,36 @@ export type StatsEvent = {
   path: string
   /** A pseudonym that changes every UTC day: at most 32 hex characters, or "". */
   visitor: string
-  /** One tab session's id (a uuid): every step of a funnel carries it. */
+  /** One tab session's id (a uuid, `JOURNEY_PATTERN`): every step of a funnel carries it. */
   journey?: string
   /**
    * Whether this page view began the visit. `false` for a click inside the
    * site, which is not a source of anything. Absent means true.
    */
   entry?: boolean
+  /** `FUNNEL_KEY_PATTERN`, sent together with `step`. */
   funnel?: string
   step?: string
+  /** At most 253 characters. */
   referrerHost?: string
+  /** Each at most 100 characters (the tracker sends at most 64). */
   utmSource?: string
   utmMedium?: string
   utmCampaign?: string
   /** An invite or referral code a link carried, at most 64 characters. */
   ref?: string
-  /** ISO 3166-1 alpha-2, or "". */
+  /**
+   * ISO 3166-1 alpha-2, upper case. Absent when the app could not tell: a
+   * tracker never sends "" (an older center refused it). A reader takes "" and
+   * absent alike as unknown.
+   */
   country?: string
   device?: StatsDevice
+  /** At most 40 characters. */
   browser?: string
+  /** At most 40 characters. */
   os?: string
-  /** At most five short strings, such as `user_type`. */
+  /** At most five, keys `ATTR_KEY_PATTERN`, values at most 64 characters, such as `user_type`. */
   attrs?: Record<string, string>
 }
 
@@ -86,7 +95,7 @@ export type FunnelFilter = {
 }
 
 export type FunnelDefinition = {
-  /** `[a-z0-9_.-]{1,64}`; never renamed once recorded. */
+  /** `[a-z0-9_-]{1,40}` (`FUNNEL_KEY_PATTERN`); never renamed once recorded. */
   key: string
   name: string
   steps: FunnelStepDefinition[]
@@ -141,9 +150,23 @@ export type FunnelStep = {
 export type DateRange = { from: string; to: string }
 
 export const EVENT_NAME_PATTERN = /^[a-z0-9_.-]{1,64}$/
+/** A funnel's key: no dot, at most 40 characters, as the center takes it. */
+export const FUNNEL_KEY_PATTERN = /^[a-z0-9_-]{1,40}$/
+/** The visitor number: at most 32 lower-case hex characters, or "". */
+export const VISITOR_PATTERN = /^[0-9a-f]{0,32}$/
+/** A journey id: a uuid, or anything else of hex and dashes, 8 to 40 long. */
+export const JOURNEY_PATTERN = /^[0-9a-fA-F-]{8,40}$/
+/** A country: ISO 3166-1 alpha-2, upper case. */
+export const COUNTRY_PATTERN = /^[A-Z]{2}$/
+export const ATTR_KEY_PATTERN = /^[a-z0-9_]{1,32}$/
 export const MAX_PATH = 512
+export const MAX_HOST = 253
 export const MAX_REF = 64
+export const MAX_UTM = 100
+export const MAX_UA_PART = 40
 export const MAX_ATTRS = 5
+/** The longest attribute value the center keeps. */
+export const MAX_ATTR_VALUE = 64
 export const MAX_VALUE = 200
 export const RETENTION_MONTHS = 14
 export const MAX_BATCH_EVENTS = 500

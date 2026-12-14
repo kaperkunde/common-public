@@ -10,15 +10,15 @@ An app records visits and sends them, server to server, to the Token Center
 one ClickHouse, rolls them up into daily tables and draws the admin page. An
 app never connects to ClickHouse.
 
-| Entry                          | What                                                                                                                                                                                   |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@kaperkunde/stats`            | Pure and client-safe: the wire types, `defineFunnel`, `buildFunnel`, `furthestStep`, `canonicalSource`, `sourceOf`, `isBot`, `deviceOf`, `browserOf`, `osOf`, `cleanPath`, `matchPage` |
-| `@kaperkunde/stats/server`     | `createStats`, `beaconHandler` (fetch `Request` to `Response`), `nodeBeaconHandler` (`(req, res)`), `visitorId`                                                                        |
-| `@kaperkunde/stats/client`     | `"use client"`: `<StatsBeacon>`, `trackStep`, `track`, `journeyId`                                                                                                                     |
-| `@kaperkunde/stats/react`      | `FunnelChart`, `TrendChart`, `BarList`: inline SVG, CSS variables, no chart dependency                                                                                                 |
-| `@kaperkunde/stats/clickhouse` | `createStatsStore`: `ensureSchema`, `insert`, `rollup`, `writeDaily`, `summary`, `series`, `top`, `funnel`, `forgetRefs`, `health` (optional peer `@clickhouse/client`)                |
-| `@kaperkunde/stats/ghost`      | `ghostStats`: a blog's own `kpis`, `topPages`, `topSources`, `topLocations`, `topDevices`, read with a token fixed to that blog                                                        |
-| `@kaperkunde/stats/testing`    | `startStatsSink` and the `stats-sink` command: a stand-in for the center's two statistics routes, for an app's tests                                                                   |
+| Entry                          | What                                                                                                                                                                                                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kaperkunde/stats`            | Pure and client-safe: the wire types, `statsEventProblem`, `defineFunnel`, `buildFunnel`, `furthestStep`, `canonicalSource`, `sourceOf`, `isBot`, `deviceOf`, `browserOf`, `osOf`, `cleanPath`, `matchPage` |
+| `@kaperkunde/stats/server`     | `createStats`, `beaconHandler` (fetch `Request` to `Response`), `nodeBeaconHandler` (`(req, res)`), `visitorId`                                                                                             |
+| `@kaperkunde/stats/client`     | `"use client"`: `<StatsBeacon>`, `trackStep`, `track`, `journeyId`                                                                                                                                          |
+| `@kaperkunde/stats/react`      | `FunnelChart`, `TrendChart`, `BarList`: inline SVG, CSS variables, no chart dependency                                                                                                                      |
+| `@kaperkunde/stats/clickhouse` | `createStatsStore`: `ensureSchema`, `insert`, `rollup`, `writeDaily`, `summary`, `series`, `top`, `funnel`, `forgetRefs`, `health` (optional peer `@clickhouse/client`)                                     |
+| `@kaperkunde/stats/ghost`      | `ghostStats`: a blog's own `kpis`, `topPages`, `topSources`, `topLocations`, `topDevices`, read with a token fixed to that blog                                                                             |
+| `@kaperkunde/stats/testing`    | `startStatsSink` and the `stats-sink` command: a stand-in for the center's two statistics routes, for an app's tests                                                                                        |
 
 Peers: `react` ^19 for `/client` and `/react`; `@clickhouse/client` ^1 for
 `/clickhouse` only. Both are optional.
@@ -96,6 +96,13 @@ export const stats = createStats({
 Without `centerUrl` or `appKey` every call is a no-op. Nothing here throws into
 a request: events are batched in memory (`flushMs`, `maxBatch`), sent with one
 retry, and dropped with a call to `onError` if the center cannot be reached.
+
+Every event it builds is one the center takes (`statsEventProblem` in
+`@kaperkunde/stats` says why one would not be): an optional field it cannot
+fill well is left out rather than sent empty or malformed. A country nobody
+could tell is no `country` at all, a journey id that is not hex and dashes
+(8 to 40) is left out, an attribute's value is cut to 64 characters, and a
+step of a funnel whose key is not `[a-z0-9_-]{1,40}` is not recorded.
 
 - `stats.pageview(headers, { path, query?, referrer?, entry? })`, `stats.event(headers, name, …)`,
   `stats.funnelStep(headers, funnel, step, { journey, attrs })`: for server code. Hand
@@ -243,5 +250,6 @@ const events = await sink.waitForEvents(1)
 ```
 
 `npx stats-sink --port=4101` starts it for a Playwright `webServer`; `GET /stub/stats`
-answers `{ events, config }`. `@kaperkunde/tokens`' stand-in center takes the same two
+answers `{ events, config }`. An event the center would drop as `invalid` is dropped
+and counted here too, so a test sees it go missing. `@kaperkunde/tokens`' stand-in center takes the same two
 routes.

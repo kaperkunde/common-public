@@ -12,6 +12,7 @@ import {
   matchPage,
   osOf,
   sourceOf,
+  statsEventProblem,
 } from "../index"
 import { visitorId } from "../server"
 import type { FunnelRow } from "./types"
@@ -157,6 +158,18 @@ describe("defineFunnel", () => {
     expect(() =>
       defineFunnel({ key: "Bad Key", name: "x", steps: [] }),
     ).toThrow()
+    // The center takes funnel keys of `[a-z0-9_-]{1,40}`: a dot or a 41st character never arrives.
+    const steps = [
+      { event: "a", label: "A" },
+      { event: "b", label: "B" },
+    ]
+    expect(() => defineFunnel({ key: "sign.up", name: "x", steps })).toThrow()
+    expect(() =>
+      defineFunnel({ key: "s".repeat(41), name: "x", steps }),
+    ).toThrow()
+    expect(() =>
+      defineFunnel({ key: "sign-up_2", name: "x", steps }),
+    ).not.toThrow()
     expect(() =>
       defineFunnel({
         key: "f",
@@ -263,5 +276,83 @@ describe("buildFunnel", () => {
     expect(
       buildFunnel(rows, signup, { filters: ["nonexistent"] })[0]!.count,
     ).toBe(16)
+  })
+})
+
+describe("statsEventProblem", () => {
+  const ok = {
+    id: "0b6c7c3e-8f43-4a43-9d0e-5d8f8a9b1c2d",
+    ts: "2026-12-14T10:00:00.000Z",
+    host: "plek.je",
+    kind: "pageview",
+    path: "/",
+    visitor: "0123456789abcdef",
+  }
+  const problem = (extra: Record<string, unknown>) =>
+    statsEventProblem({ ...ok, ...extra })
+
+  it("takes a plain page view, and every optional field when it is well formed", () => {
+    expect(statsEventProblem(ok)).toBeUndefined()
+    expect(
+      problem({
+        kind: "event",
+        name: "account",
+        funnel: "sign-up",
+        step: "account",
+        journey: "11111111-1111-4111-8111-111111111111",
+        referrerHost: "google.nl",
+        utmSource: "s".repeat(100),
+        utmMedium: "m",
+        utmCampaign: "c",
+        ref: "r".repeat(64),
+        country: "NL",
+        device: "mobile",
+        browser: "Samsung Internet",
+        os: "Android",
+        attrs: { a: "x".repeat(64), b: "", c: "1", d: "2", e: "3" },
+        entry: false,
+      }),
+    ).toBeUndefined()
+    expect(problem({ visitor: "" })).toBeUndefined()
+  })
+
+  it("refuses what the center's ingest refuses, field by field", () => {
+    const refused: Record<string, unknown>[] = [
+      { host: "" },
+      { host: "h".repeat(254) },
+      { kind: "click" },
+      { path: "features" },
+      { path: `/${"p".repeat(512)}` },
+      { visitor: "ABCDEF" },
+      { visitor: "0".repeat(33) },
+      { visitor: undefined },
+      { name: "Sign Up" },
+      { name: "n".repeat(65) },
+      { journey: "not-a-uuid!" },
+      { journey: "abc" },
+      { journey: "a".repeat(41) },
+      { funnel: "sign.up", step: "a" },
+      { funnel: "f".repeat(41), step: "a" },
+      { funnel: "signup" },
+      { step: "a" },
+      { step: "Bad Step", funnel: "signup" },
+      { referrerHost: "r".repeat(254) },
+      { utmSource: "s".repeat(101) },
+      { ref: "r".repeat(65) },
+      { country: "" },
+      { country: "NLD" },
+      { device: "watch" },
+      { browser: "b".repeat(41) },
+      { os: "o".repeat(41) },
+      { attrs: { "Bad Key": "x" } },
+      { attrs: { a: "x".repeat(65) } },
+      { attrs: { a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" } },
+      { entry: "no" },
+      { id: "i".repeat(65) },
+      { ts: "yesterday" },
+      { kind: "event" },
+    ]
+    for (const extra of refused)
+      expect(problem(extra), JSON.stringify(extra)).toBeTypeOf("string")
   })
 })

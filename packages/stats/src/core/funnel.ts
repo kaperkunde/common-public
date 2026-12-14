@@ -1,5 +1,6 @@
 import {
   EVENT_NAME_PATTERN,
+  FUNNEL_KEY_PATTERN,
   type FunnelDefinition,
   type FunnelFilter,
   type FunnelRow,
@@ -19,8 +20,8 @@ export const UNKNOWN = "unknown"
  * declaration (a bad key, no steps, a repeated step), so it fails at boot.
  */
 export function defineFunnel<const T extends FunnelDefinition>(def: T): T {
-  if (!EVENT_NAME_PATTERN.test(def.key))
-    throw new Error(`funnel key "${def.key}" must match ${EVENT_NAME_PATTERN}`)
+  if (!FUNNEL_KEY_PATTERN.test(def.key))
+    throw new Error(`funnel key "${def.key}" must match ${FUNNEL_KEY_PATTERN}`)
   if (!def.name.trim()) throw new Error(`funnel "${def.key}" needs a name`)
   if (def.steps.length < 2)
     throw new Error(`funnel "${def.key}" needs at least two steps`)
