@@ -44,8 +44,10 @@
     }
   ],
   "lockFileMaintenance": {
+    "description": "No release-age hold: the PR is regenerated every time the base branch moves, so some locked package is always too new and the hold never clears. pnpm's own minimumReleaseAge still keeps day-old releases out of a pnpm app's install.",
     "enabled": true,
     "schedule": ["before 6am on monday"],
+    "minimumReleaseAge": null,
     "automerge": true
   }
 }
