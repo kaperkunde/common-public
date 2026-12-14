@@ -1,3 +1,5 @@
+import { COUNTRY_PATTERN } from "../core/types"
+
 /** Header bags the tracker reads: a fetch `Headers`, or Node's `req.headers`. */
 export type HeaderBag =
   | Headers
@@ -30,15 +32,25 @@ export function defaultClientIp(headers: HeaderBag): string {
   return readHeader(headers, "x-real-ip").trim()
 }
 
+/**
+ * A country code as the center keeps it (two letters, upper case), or "" for
+ * anything else: nothing, junk, and the CDNs' "XX" (unknown) and "T1" (Tor).
+ */
+export function countryCode(value: unknown): string {
+  const code = typeof value === "string" ? value.trim().toUpperCase() : ""
+  return COUNTRY_PATTERN.test(code) && code !== "XX" && code !== "T1"
+    ? code
+    : ""
+}
+
 export function defaultCountry(headers: HeaderBag): string {
   for (const name of [
     "cf-ipcountry",
     "x-vercel-ip-country",
     "cloudfront-viewer-country",
   ]) {
-    const value = readHeader(headers, name).trim().toUpperCase()
-    if (/^[A-Z]{2}$/.test(value) && value !== "XX" && value !== "T1")
-      return value
+    const value = countryCode(readHeader(headers, name))
+    if (value) return value
   }
   return ""
 }
