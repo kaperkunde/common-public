@@ -35,10 +35,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "nodemailer": ">=10.6.4"
+    "nodemailer": ">=10.6.6"
   },
   "devDependencies": {
-    "nodemailer": "10.6.4"
+    "nodemailer": "10.6.6"
   },
   "publishConfig": {
     "access": "public",

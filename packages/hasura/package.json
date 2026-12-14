@@ -46,7 +46,7 @@
   "peerDependencies": {
     "@apollo/client": "^3.14.1",
     "graphql": "^16.15.0",
-    "graphql-ws": "^6.4.3",
+    "graphql-ws": "^6.5.0",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
@@ -68,7 +68,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "graphql": "16.15.0",
-    "graphql-ws": "6.4.3",
+    "graphql-ws": "6.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
