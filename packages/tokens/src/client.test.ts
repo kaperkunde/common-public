@@ -56,6 +56,30 @@ describe("createTokenCenter", () => {
     expect(JSON.parse(init.body as string).amountCents).toBe(1000)
   })
 
+  it("sends a speech request's language in the body", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "x-token-chars": "7" },
+        }),
+    )
+    const out = await center(fetchImpl as unknown as typeof fetch).speech(
+      { user: "u1" },
+      { input: "de tuin", language: "nl-NL" },
+    )
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    expect(url).toBe("https://c.test/v1/audio/speech")
+    expect(JSON.parse(init.body as string)).toEqual({
+      input: "de tuin",
+      language: "nl-NL",
+    })
+    expect(out.chars).toBe(7)
+  })
+
   it("throws the center's own error with its code, status and detail", async () => {
     const c = center((async () =>
       ok(
