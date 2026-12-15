@@ -790,6 +790,13 @@ export type SpeechRequest = {
   model?: string
   response_format?: "mp3" | "opus" | "wav"
   speed?: number
+  /**
+   * BCP-47 tag of the language the text is in, e.g. "nl-NL"; optional (leaving it out behaves
+   * exactly as before). At most 35 characters that `Intl.getCanonicalLocales` accepts, else
+   * `invalid_request` (path `language`). A Realtime voice is told the language; an ElevenLabs
+   * model that enforces one (Turbo v2.5, Flash v2.5) gets its base language; other voices ignore it.
+   */
+  language?: string
 }
 
 /** GET /v1/models: one list both SDK families can read. */
