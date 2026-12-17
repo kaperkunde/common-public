@@ -109,6 +109,20 @@ describe("against the stub", () => {
     expect(b.known).toBe(false)
   })
 
+  it("serves a voice's sample as mp3, and not_found for a voice it does not have", async () => {
+    const sample = (id: string) =>
+      fetch(`${stub.url}/api/v1/voices/${id}/sample`, {
+        headers: { "x-api-key": "tk_test_integration" },
+      })
+    const found = await sample("stub-voice")
+    expect(found.status).toBe(200)
+    expect(found.headers.get("content-type")).toBe("audio/mpeg")
+    expect((await found.arrayBuffer()).byteLength).toBeGreaterThan(0)
+    const missing = await sample("no-such-voice")
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get("x-token-error")).toBe("not_found")
+  })
+
   it("rejects a wrong app key as unauthenticated", async () => {
     const wrong = createTokenCenter({
       baseUrl: stub.url,

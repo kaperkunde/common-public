@@ -39,6 +39,7 @@ const balance: Balance = {
     anthropic: 84_000_000,
     openai: 80_000_000,
     elevenlabs: 80_000_000,
+    orq: 80_000_000,
   },
   lots: [],
   nextExpiry: { at: "2026-12-01T00:00:00.000Z", micros: 4_000_000 },
