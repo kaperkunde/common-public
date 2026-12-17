@@ -1,0 +1,145 @@
+/*
+ * Honne's theme: warm paper and ink-blue in the light mode, a deep blue-black
+ * in the dark one, with a vermilion accent, round pill controls and soft
+ * cards, from the Honne design (honne.css, `.hn.light` and `.hn.dark`). The
+ * hex values are the design's, unchanged.
+ *
+ * The first theme with two modes. Light is on `:root`; dark follows the
+ * system (`prefers-color-scheme: dark`) unless the page says
+ * `<html data-theme="light">`, and `<html data-theme="dark">` forces it. Both
+ * dark blocks set the same tokens, so keep them identical when editing one.
+ *
+ * `tint` is a pale wash of the primary (selected rows, notes); it is the
+ * theme's own token and no base.css class reads it, so use `bg-tint`.
+ * The four share-image tones are named colours for the generated card.
+ */
+
+@theme {
+  --color-tint: var(--tint);
+
+  --color-share-indigo: #28496f;
+  --color-share-vermilion: #c93a27;
+  --color-share-sun: #f2c14e;
+  --color-share-paper: #f7f4ee;
+
+  --font-display: var(--font-zen-maru), "Figtree", sans-serif;
+  --font-sans: var(--font-figtree), system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+
+  --background: #f7f4ee;
+  --foreground: #1d2130;
+  --card: #fffdf9;
+  --card-foreground: #1d2130;
+  --popover: #fffdf9;
+  --popover-foreground: #1d2130;
+  --primary: #28496f;
+  --primary-foreground: #ffffff;
+  --secondary: #e9e3d6;
+  --secondary-foreground: #1d2130;
+  --muted: #efeae0;
+  --muted-foreground: #5a5f70;
+  --accent: #c93a27;
+  --accent-foreground: #ffffff;
+  --destructive: #b3261e;
+  --warning: #f6e7b8;
+  --warning-foreground: #5a4300;
+  --success: #2b6e4f;
+  --border: #d9d1c3;
+  --input: #b9af9d;
+  --field: #ffffff;
+  --ring: #28496f;
+  --tint: #e4ebf4;
+  --card-shadow:
+    0 1px 0 rgba(29, 33, 48, 0.04), 0 10px 28px -14px rgba(29, 33, 48, 0.22);
+  --secondary-hover: color-mix(
+    in oklab,
+    var(--secondary) 92%,
+    var(--foreground)
+  );
+  --radius: 14px;
+
+  /* Cards at the design's 14px, fields at 12px, buttons and badges pills. */
+  --radius-card: var(--radius);
+  --radius-lg: 12px;
+  --radius-control-xs: 999px;
+  --radius-control-sm: 999px;
+  --radius-control-md: 999px;
+  --radius-control-lg: 999px;
+  --radius-control-xl: 999px;
+  --radius-badge: 999px;
+
+  --heading-weight: 700;
+  --heading-tracking: -0.01em;
+
+  /* The design's .wrap: 20px on a phone, 40px from 640px. */
+  --gutter: 1.25rem;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --gutter: 2.5rem;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --background: #12151c;
+    --foreground: #ece8e0;
+    --card: #1a1e28;
+    --card-foreground: #ece8e0;
+    --popover: #1a1e28;
+    --popover-foreground: #ece8e0;
+    --primary: #9dbdeb;
+    --primary-foreground: #10151f;
+    --secondary: #252b38;
+    --secondary-foreground: #ece8e0;
+    --muted: #1f2430;
+    --muted-foreground: #a8aebd;
+    --accent: #f08a78;
+    --accent-foreground: #1a0d0a;
+    --destructive: #f2877f;
+    --warning: #3a3015;
+    --warning-foreground: #f2d98b;
+    --success: #7ccba0;
+    --border: #2e3545;
+    --input: #566079;
+    --field: #12151c;
+    --ring: #9dbdeb;
+    --tint: #1e2a3d;
+    --card-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.7);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #12151c;
+  --foreground: #ece8e0;
+  --card: #1a1e28;
+  --card-foreground: #ece8e0;
+  --popover: #1a1e28;
+  --popover-foreground: #ece8e0;
+  --primary: #9dbdeb;
+  --primary-foreground: #10151f;
+  --secondary: #252b38;
+  --secondary-foreground: #ece8e0;
+  --muted: #1f2430;
+  --muted-foreground: #a8aebd;
+  --accent: #f08a78;
+  --accent-foreground: #1a0d0a;
+  --destructive: #f2877f;
+  --warning: #3a3015;
+  --warning-foreground: #f2d98b;
+  --success: #7ccba0;
+  --border: #2e3545;
+  --input: #566079;
+  --field: #12151c;
+  --ring: #9dbdeb;
+  --tint: #1e2a3d;
+  --card-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.7);
+}

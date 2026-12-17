@@ -22,6 +22,8 @@ export type EmailLink = { label: string; url: string }
 export type EmailContent = {
   heading: string
   paragraphs: readonly EmailParagraph[]
+  /** A quoted text (someone's answer, a message): an inset block after the paragraphs, `> ` lines in the text part. One string per line. */
+  quote?: readonly string[]
   /** The one call to action. */
   cta?: { text: string; url: string }
   /** A quieter second link under the button. */
@@ -138,6 +140,12 @@ function renderHtml(content: EmailContent, theme: EmailTheme): string {
     )
     .join("")
 
+  const quote = content.quote?.length
+    ? `<div style="margin:0 0 16px;padding:12px 16px;background:${c.page};border:1px solid ${c.border};border-left-width:4px;border-radius:${Math.min(radius, 8)}px;font-size:15px;line-height:1.6;color:${c.text};">${content.quote
+        .map((line) => (line ? escapeHtml(line) : "&nbsp;"))
+        .join("<br />")}</div>`
+    : ""
+
   const cta = content.cta
     ? `<p style="margin:24px 0 0;"><a href="${escapeHtml(content.cta.url)}" style="display:inline-block;background:${c.primary};color:${c.onPrimary};text-decoration:none;font-weight:600;padding:12px 24px;border-radius:${Math.min(radius, 8)}px;font-size:15px;">${escapeHtml(content.cta.text)}</a></p>`
     : ""
@@ -184,7 +192,7 @@ function renderHtml(content: EmailContent, theme: EmailTheme): string {
               <td style="padding:32px;">
                 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px;"><tr>${logo}<td style="vertical-align:middle;"><a href="${site}" style="color:${c.heading};text-decoration:none;font-size:18px;font-weight:600;${nameSpacing}">${escapeHtml(theme.name)}</a></td></tr></table>
                 <h1 style="margin:0 0 16px;font-family:${headingFont};font-size:20px;font-weight:600;color:${c.heading};">${escapeHtml(content.heading)}</h1>
-                ${paragraphs}${cta}${secondary}${footnote}
+                ${paragraphs}${quote}${cta}${secondary}${footnote}
               </td>
             </tr>
           </table>
@@ -210,6 +218,8 @@ function renderText(content: EmailContent, theme: EmailTheme): string {
     "",
     ...content.paragraphs.flatMap((p) => [paragraphText(p), ""]),
   ]
+  if (content.quote?.length)
+    lines.push(...content.quote.map((line) => `> ${line}`.trimEnd()), "")
   if (content.cta) lines.push(`${content.cta.text}: ${content.cta.url}`, "")
   if (content.secondaryLink)
     lines.push(
