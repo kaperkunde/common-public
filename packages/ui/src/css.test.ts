@@ -74,6 +74,67 @@ describe("the token contract", () => {
   })
 })
 
+describe("a two-mode theme", () => {
+  const css = readFileSync(path.join(src, "themes", "honne.css"), "utf8")
+  const tokensIn = (block: string) =>
+    requiredTokens.filter((token) => !new RegExp(`--${token}:`).test(block))
+
+  it("sets every base token in the dark block under the media query", () => {
+    const start = css.indexOf("@media (prefers-color-scheme: dark)")
+    const block = css.slice(start, css.indexOf(":root[data-theme", start))
+    expect(block).toContain(':root:not([data-theme="light"])')
+    expect(block).toContain("color-scheme: dark;")
+    expect(tokensIn(block)).toEqual([])
+  })
+
+  it('sets every base token again under [data-theme="dark"]', () => {
+    const block = css.slice(css.indexOf(':root[data-theme="dark"]'))
+    expect(block).toContain("color-scheme: dark;")
+    expect(tokensIn(block)).toEqual([])
+  })
+
+  it("keeps the light mode on :root and the two dark blocks identical", () => {
+    const light = css.slice(css.indexOf("\n:root {"), css.indexOf("@media"))
+    expect(light).toContain("color-scheme: light;")
+    const strip = (block: string) =>
+      block.replace(/\s+/g, " ").replace(/^.*?color-scheme/, "")
+    const media = css.slice(
+      css.indexOf(':root:not([data-theme="light"])'),
+      css.indexOf(':root[data-theme="dark"]'),
+    )
+    const forced = css.slice(css.indexOf(':root[data-theme="dark"]'))
+    expect(
+      strip(media)
+        .replace(/\} \}\s*$/, "")
+        .trim(),
+    ).toBe(
+      strip(forced)
+        .replace(/\}\s*$/, "")
+        .trim(),
+    )
+  })
+
+  it("is pill-shaped and carries the share tones", async () => {
+    const built = (
+      await build("honne", [
+        "rounded-control-md",
+        "font-display",
+        "bg-tint",
+        "bg-share-indigo",
+        "bg-share-vermilion",
+        "bg-share-sun",
+        "bg-share-paper",
+      ])
+    ).css
+    expect(built).toContain("--radius-control-md: 999px;")
+    expect(built).toContain("--radius: 14px;")
+    expect(built).toContain("--color-tint: var(--tint);")
+    for (const tone of ["#28496f", "#c93a27", "#f2c14e", "#f7f4ee"])
+      expect(built).toContain(tone)
+    expect(built).toContain("--font-display: var(--font-zen-maru)")
+  })
+})
+
 describe("Tailwind", () => {
   it.each(themes)("builds the components' classes with %s", async (theme) => {
     const { css, compiler } = await build(theme)

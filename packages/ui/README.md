@@ -39,7 +39,7 @@ server components.
 | Import                               | What it gives                                                                                                                       | From                              |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `@kaperkunde/ui/base.css`            | The token mapping, the shape defaults, `px-gutter`, `pb-safe`, `focus-ring`, `focus-ring-field`, the base layer and the phone rules | PCP, Lore Spawner                 |
-| `@kaperkunde/ui/themes/<site>.css`   | `pcp`, `pcp-gg`, `plekje`, `studyguild`: each site's palette as its `globals.css` has it                                            | each site                         |
+| `@kaperkunde/ui/themes/<site>.css`   | `pcp`, `pcp-gg`, `plekje`, `studyguild`, `honne`: each site's palette as its `globals.css` has it                                   | each site                         |
 | `@kaperkunde/ui/cn`                  | `cn()`                                                                                                                              | every app                         |
 | `@kaperkunde/ui/button`              | `Button` (Base UI), `ButtonLink` (next/link), `buttonVariants`                                                                      | PCP, plek.je, pcp.gg              |
 | `@kaperkunde/ui/badge`               | `Badge`, `badgeVariants`, `CountBadge`, `StatusDot`                                                                                 | PCP, plek.je                      |
@@ -133,6 +133,12 @@ only once nothing is missing. `useRequiredFields()` gives the same as
 `formProps` and `message` for a form laid out otherwise.
 
 ## Tokens
+
+**Two-mode themes.** `honne` is the first theme with a light and a dark mode:
+light sits on `:root`, dark applies when the system prefers it (unless
+`<html data-theme="light">`) and whenever `<html data-theme="dark">` is set,
+and `color-scheme` follows. An app's theme switch only sets or removes
+`data-theme` on `<html>`, before first paint.
 
 A theme sets, on `:root`, the base colours: `background`, `foreground`,
 `card`, `card-foreground`, `popover`, `popover-foreground`, `primary`,
