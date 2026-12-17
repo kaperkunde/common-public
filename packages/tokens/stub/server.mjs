@@ -188,6 +188,7 @@ export function startStub(options = {}) {
     anthropic: "Anthropic",
     openai: "OpenAI",
     elevenlabs: "ElevenLabs",
+    orq: "Orq.ai",
   }
 
   let state
@@ -291,7 +292,10 @@ export function startStub(options = {}) {
       known,
       ...summary(u),
       byProvider: Object.fromEntries(
-        ["anthropic", "openai", "elevenlabs"].map((p) => [p, available(u, p)]),
+        ["anthropic", "openai", "elevenlabs", "orq"].map((p) => [
+          p,
+          available(u, p),
+        ]),
       ),
       lots,
       nextExpiry: next
@@ -1533,6 +1537,22 @@ export function startStub(options = {}) {
       })
     if (p === "/api/v1/models") return json(res, 200, { models: MODELS })
     if (p === "/api/v1/voices") return json(res, 200, { voices: VOICES })
+    // A voice's sample: a short mp3 of it saying a fixed line, charged to nobody.
+    const sampled = p.match(/^\/api\/v1\/voices\/([^/]+)\/sample$/)
+    if (sampled) {
+      if (!VOICES.some((v) => v.id === decodeURIComponent(sampled[1])))
+        return fail(res, "not_found", "This app has no such voice.")
+      res.writeHead(200, {
+        "content-type": "audio/mpeg",
+        "cache-control": "private, max-age=86400",
+      })
+      return res.end(
+        Buffer.concat([
+          Buffer.from("ID3\x03\x00\x00\x00\x00\x00\x00", "latin1"),
+          Buffer.alloc(256),
+        ]),
+      )
+    }
     if (p === "/api/v1/sale-prices")
       return json(res, 200, {
         prices: SALE,
