@@ -27,7 +27,8 @@ import type { Directory, OnlineTunnel } from "./directory.ts"
  *   it holds its name and get its own certificate.
  *
  * Nothing is logged per connection: not who connected, not where from, not
- * how much. Tunnels coming and going are logged by device id.
+ * how much. The one thing counted is `onTraffic`'s bytes per device, which
+ * the app may total per day. Tunnels coming and going are logged by device id.
  */
 
 export type Target = { host: string; port: number }
@@ -43,6 +44,17 @@ export type RelayOptions = {
   /** Read the client address of tunnel connections from X-Forwarded-For. */
   trustProxy?: boolean
   log?: (event: string, fields?: Record<string, unknown>) => void
+  /**
+   * Called as bytes pass through a device's tunnel, with how many moved since
+   * the last call: `toPcp` from the outside client toward the PCP, `fromPcp`
+   * back. Counts only: never data, an address or a name asked for. It runs
+   * inline and must be quick (add to a counter); whatever it throws is
+   * ignored, so it can never break a connection.
+   */
+  onTraffic?: (
+    deviceId: string,
+    bytes: { toPcp: number; fromPcp: number },
+  ) => void
   reportIntervalMs?: number
   helloTimeoutMs?: number
   pingIntervalMs?: number
@@ -116,6 +128,18 @@ export function createRelay(options: RelayOptions): Relay {
   const reportSoon = () => {
     clearTimeout(reportTimer)
     reportTimer = setTimeout(report, 500)
+  }
+
+  const traffic = (deviceId: string, toPcp: number, fromPcp: number) => {
+    if (!options.onTraffic || toPcp + fromPcp === 0) {
+      return
+    }
+
+    try {
+      options.onTraffic(deviceId, { toPcp, fromPcp })
+    } catch {
+      // A counter must never break a connection.
+    }
   }
 
   const reportInterval = setInterval(report, options.reportIntervalMs ?? 60_000)
@@ -378,6 +402,15 @@ export function createRelay(options: RelayOptions): Relay {
 
           stream.write(head)
           bridge(socket, stream)
+
+          const { deviceId } = tunnel
+          traffic(deviceId, head.byteLength, 0)
+          socket.on("data", (chunk: Buffer) =>
+            traffic(deviceId, chunk.byteLength, 0),
+          )
+          stream.on("data", (chunk: Buffer) =>
+            traffic(deviceId, 0, chunk.byteLength),
+          )
         },
         () => socket.destroy(),
       )

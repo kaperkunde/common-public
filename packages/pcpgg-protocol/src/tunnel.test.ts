@@ -308,3 +308,107 @@ describe("a connector with a key pcp.gg does not know", () => {
     await relay.close()
   })
 })
+
+describe("traffic counts", () => {
+  const certificate = makeCertificate()
+
+  async function setup(
+    onTraffic?: Parameters<typeof createRelay>[0]["onTraffic"],
+  ) {
+    const directory = new FakeDirectory()
+    const pcp = tls.createServer(certificate, (socket) => {
+      socket.on("data", (chunk) => socket.write(chunk))
+      socket.on("end", () => socket.end())
+    })
+    const pcpPort = await listen(pcp)
+    const relay = createRelay({ directory, onTraffic, reportIntervalMs: 100 })
+    const httpsPort = await listen(relay.httpsServer)
+    const tunnelPort = await listen(relay.tunnelServer)
+    // Counts what really crossed the relay's HTTPS port, each way.
+    const wire = { in: 0, out: 0 }
+    const tap = net.createServer((client) => {
+      const upstream = net.connect(httpsPort, "127.0.0.1")
+      client.on("data", (chunk) => (wire.in += chunk.length))
+      upstream.on("data", (chunk) => (wire.out += chunk.length))
+      client.pipe(upstream).pipe(client)
+      client.on("error", () => upstream.destroy())
+      upstream.on("error", () => client.destroy())
+    })
+    const tapPort = await listen(tap)
+    let status: ConnectorStatus | undefined
+    const connector = startConnector({
+      key: KEY,
+      relayUrl: `ws://127.0.0.1:${tunnelPort}/v1/connect`,
+      https: { host: "127.0.0.1", port: pcpPort },
+      http: { host: "127.0.0.1", port: 1 },
+      onStatus: (next) => (status = next),
+    })
+    await waitFor(() => status?.state === "online")
+    const stop = async () => {
+      await connector.stop()
+      await relay.close()
+      pcp.close()
+      tap.close()
+    }
+    return { tapPort, wire, stop }
+  }
+
+  const echo = async (port: number, payload: Buffer) => {
+    const socket = tls.connect({
+      host: "127.0.0.1",
+      port,
+      servername: NAME,
+      ca: certificate.cert,
+    })
+    await new Promise((resolve) => socket.once("secureConnect", resolve))
+    let total = 0
+    const done = new Promise<void>((resolve) =>
+      socket.on("data", (chunk) => {
+        total += chunk.length
+        if (total >= payload.length) {
+          resolve()
+        }
+      }),
+    )
+    socket.write(payload)
+    await done
+    socket.destroy()
+  }
+
+  it("counts the bytes that passed, each way, by device", async () => {
+    const seen = { toPcp: 0, fromPcp: 0 }
+    const devices = new Set<string>()
+    const { tapPort, wire, stop } = await setup((deviceId, bytes) => {
+      devices.add(deviceId)
+      seen.toPcp += bytes.toPcp
+      seen.fromPcp += bytes.fromPcp
+    })
+    await echo(tapPort, Buffer.alloc(1024 * 1024, 3))
+    await sleep(100)
+    expect([...devices]).toEqual(["dev_alice"])
+    expect(seen.toPcp).toBe(wire.in)
+    // The client leaves as the last record arrives, so the tap may miss a few
+    // bytes (a closing alert) the relay had already counted.
+    expect(seen.fromPcp).toBeGreaterThanOrEqual(wire.out)
+    expect(seen.fromPcp - wire.out).toBeLessThan(1024)
+    expect(seen.toPcp).toBeGreaterThan(1024 * 1024)
+    await stop()
+  })
+
+  it("is not broken by a callback that throws", async () => {
+    let calls = 0
+    const { tapPort, stop } = await setup(() => {
+      calls += 1
+      throw new Error("counter is down")
+    })
+    await echo(tapPort, Buffer.alloc(256 * 1024, 5))
+    expect(calls).toBeGreaterThan(0)
+    await stop()
+  })
+
+  it("behaves as before with no callback", async () => {
+    const { tapPort, stop } = await setup()
+    await echo(tapPort, Buffer.alloc(64 * 1024, 9))
+    await stop()
+  })
+})
