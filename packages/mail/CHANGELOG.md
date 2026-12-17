@@ -1,5 +1,11 @@
 # @kaperkunde/mail
 
+## 0.5.0
+
+### Minor Changes
+
+- d2c93b2: Add an optional `quote` to `EmailContent`: an inset block in the HTML part and `> ` lines in the text part.
+
 ## 0.4.1
 
 ### Patch Changes
