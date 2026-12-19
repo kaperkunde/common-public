@@ -33,7 +33,7 @@ jobs:
       # needs npm 11.5.1 or later; Node 24's own npm can be older.
       - run: npm install -g npm@11.21.1
       - run: pnpm install --frozen-lockfile
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           publish: pnpm release
           title: Version packages
