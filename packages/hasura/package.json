@@ -65,7 +65,7 @@
   },
   "devDependencies": {
     "@apollo/client": "3.14.1",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "graphql": "17.1.0",
     "graphql-ws": "6.5.0",

@@ -19,7 +19,7 @@ jobs:
     # The statistics store's integration suite runs against a real ClickHouse.
     services:
       clickhouse:
-        image: clickhouse/clickhouse-server:26.9-alpine
+        image: clickhouse/clickhouse-server:26.10-alpine
         ports:
           - 8123:8123
         env:
