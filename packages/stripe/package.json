@@ -28,7 +28,7 @@
     "stripe": ">=23.4.0"
   },
   "devDependencies": {
-    "stripe": "23.3.0"
+    "stripe": "23.4.0"
   },
   "publishConfig": {
     "access": "public",

@@ -75,7 +75,7 @@
   },
   "devDependencies": {
     "@clickhouse/client": "1.26.0",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
     "react": "19.3.1",
