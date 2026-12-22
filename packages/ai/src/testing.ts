@@ -7,3 +7,4 @@ export {
   type FakeToolCall,
 } from "./testing/fake-llm"
 export { fakeSpeech, type FakeSpeechOptions } from "./speech/fake"
+export { fakeEmbeddings, type FakeEmbeddingsOptions } from "./embeddings/fake"

@@ -3,13 +3,14 @@
 Model calls for Kaperkunde's apps, written once. A provider and config you hand
 values to, `runModel` with admission and usage hooks, fallback models, prompt
 cache marks, a tracing sink, generic model roles, backend choice (the
-deployment's model or a person's own), speech synthesis adapters, and scripted
-fakes for tests. It holds no ledger, billing, pause or job code: the app owns
+deployment's model or a person's own), speech synthesis adapters, embeddings, and
+scripted fakes for tests. It holds no ledger, billing, pause or job code: the app owns
 what is decided (admission, the books), the package owns the mechanics. Nothing
 in it names an app, a table, a role or an env var.
 
 Peer dependencies: `ai` ^7, `@ai-sdk/anthropic` ^4, `@ai-sdk/openai-compatible`
-^3, `@kaperkunde/security` (for guarded fetches to a person's own endpoint).
+^3, `@kaperkunde/security` (for guarded fetches to a person's own endpoint),
+`@kaperkunde/next-kit` (for `Result`; only `./embeddings` needs it).
 
 ## `@kaperkunde/ai`
 
@@ -77,6 +78,37 @@ Every adapter takes `onUsage` (and `context`), called in a `finally` with
 `{ kind: "tts_chars", units (= chars), userId, purpose, scopeId, jobId, activity, source, adapter, model, voice, seconds?, startedAt, ms, failure? }` (pass the accounting fields on `synthesize`; adapters also take `beforeCall`):
 the same shape family as `runModel`'s `onUsage` (`UsageRow` is the union).
 
+## `@kaperkunde/ai/embeddings`
+
+Server only. `EmbeddingsProvider` is
+`embed(texts, { inputType?, signal?, deadline? })`, answering a `Result`:
+`{ ok: true, embeddings: Float32Array[], usage: { tokens, requests } }` (unit
+length, in input order) or `{ ok: false, code, message, status?, retryAfterMs?, usage }`
+with `code` one of `INVALID`, `UNAUTHORIZED`, `RATE_LIMITED`, `UNAVAILABLE`.
+A network failure or timeout that outlasts the retries, and an abort, throw.
+
+| Export                                                | What it gives                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openAICompatibleEmbeddings({ baseUrl, model, ... })` | `POST {baseUrl}/embeddings` in OpenAI's shape. Options: `apiKey`, `dimensions`, `headers`, `fetch`, `sendInputType` (adds `input_type`), `maxBatchItems` (1000), `maxBatchTokens` (8000, estimated), `requestsPerMinute`, `maxRetries` (2, on 429, 5xx and network failures), `timeoutMs`, `maxWaitMs`, `cacheSize` (an in-memory LRU; off by default). |
+| `fakeEmbeddings({ dimensions?, failWith? })`          | Deterministic and offline: texts sharing words score close. Also exported from `./testing`.                                                                                                                                                                                                                                                             |
+| `normalizeVector(vector)`                             | A unit-length `Float32Array` copy.                                                                                                                                                                                                                                                                                                                      |
+
+The rate gate and cache belong to the provider you made, so make one and keep
+it. For an endpoint a person typed in, pass `fetch: guardedFetch(false)`.
+
+```ts
+import { openAICompatibleEmbeddings } from "@kaperkunde/ai/embeddings"
+
+export const embeddings = openAICompatibleEmbeddings({
+  baseUrl: process.env.MY_EMBEDDINGS_URL!,
+  apiKey: process.env.MY_EMBEDDINGS_KEY,
+  model: process.env.MY_EMBEDDINGS_MODEL!,
+})
+
+const result = await embeddings.embed(["first text", "second text"])
+if (result.ok) await save(embeddings.model, result.embeddings)
+```
+
 ## `@kaperkunde/ai/testing`
 
 `createFakeLlm({ script, replies, usage, failFirst, failAfter, models })` starts a real
@@ -85,8 +117,8 @@ calls included) on a free port. `script(request)` decides each answer from the
 conversation (`request.lastUserText`, `.tools`, `.answeringATool`,
 `.lastToolText`, `.called(name)`, `.takes(tool, arg)`); `replies` are handed out
 in order; every reply reports the same usage. `fake.baseURL` is the base URL,
-`fake.seen()` what it was sent, `fake.close()` stops it. `fakeSpeech` is
-re-exported.
+`fake.seen()` what it was sent, `fake.close()` stops it. `fakeSpeech` and
+`fakeEmbeddings` are re-exported.
 
 ```ts
 const llm = await createFakeLlm({
