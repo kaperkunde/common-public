@@ -230,6 +230,32 @@ describe("openAICompatibleEmbeddings", () => {
     expect(sent).toHaveLength(1)
   })
 
+  it.each([
+    ["a rate limit", status(429, { "retry-after": "30" })],
+    ["a server error", status(503)],
+  ])(
+    "cuts the wait after %s short on abort",
+    async (_name, reply) => {
+      const controller = new AbortController()
+      let sent = 0
+      const provider = openAICompatibleEmbeddings({
+        baseUrl: "https://models.example/v1",
+        model: "embed-small",
+        fetch: async () => {
+          sent++
+          setTimeout(() => controller.abort(new Error("stop")), 5)
+          return reply()
+        },
+      })
+
+      await expect(
+        provider.embed(["a"], { signal: controller.signal }),
+      ).rejects.toThrow("stop")
+      expect(sent).toBe(1)
+    },
+    500,
+  )
+
   it("asks nothing for no texts and refuses empty ones", async () => {
     const { provider, sent } = setup()
 

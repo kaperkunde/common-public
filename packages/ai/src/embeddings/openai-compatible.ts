@@ -43,7 +43,7 @@ export type OpenAICompatibleEmbeddingsOptions = {
   /** Vectors kept by text in memory. Default 0: no cache. */
   cacheSize?: number
   now?: () => number
-  sleep?: (ms: number) => Promise<void>
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   random?: () => number
 }
 
@@ -63,8 +63,20 @@ type ResponseBody = {
   usage?: { prompt_tokens?: unknown; total_tokens?: unknown }
 }
 
-const realSleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
+/** Ends early, with the signal's reason, when the caller aborts. */
+const realSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const stop = () => {
+      clearTimeout(timer)
+      reject(signal!.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop)
+      resolve()
+    }, ms)
+    signal?.addEventListener("abort", stop, { once: true })
+  })
 
 /** The vectors of an answer in input order, or none if it is not one. */
 const readVectors = (
@@ -167,7 +179,7 @@ export const openAICompatibleEmbeddings = (
     })
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted()
-      if (!(await gate.acquire(deadline))) return rateLimited()
+      if (!(await gate.acquire(deadline, signal))) return rateLimited()
       signal?.throwIfAborted()
       const timeout = AbortSignal.timeout(timeoutMs)
       let response: Response
@@ -193,7 +205,7 @@ export const openAICompatibleEmbeddings = (
         signal?.throwIfAborted()
         const pause = backoffMs(attempt, random)
         if (attempt >= maxRetries || now() + pause > deadline) throw error
-        await sleep(pause)
+        await sleep(pause, signal)
         continue
       }
 
@@ -242,7 +254,7 @@ export const openAICompatibleEmbeddings = (
       if (status < 500) return failure
       const pause = backoffMs(attempt, random)
       if (attempt >= maxRetries || now() + pause > deadline) return failure
-      await sleep(pause)
+      await sleep(pause, signal)
     }
   }
 
@@ -251,6 +263,7 @@ export const openAICompatibleEmbeddings = (
     model,
     dimensions,
     embed: async (texts, call = {}): Promise<EmbedResult> => {
+      call.signal?.throwIfAborted()
       const usage: EmbeddingUsage = { tokens: 0, requests: 0 }
       if (texts.some((text) => !text.trim())) {
         return {

@@ -26,7 +26,7 @@ export const parseRetryAfter = (
 export const createRateGate = (options: {
   minIntervalMs: number
   now: () => number
-  sleep: (ms: number) => Promise<void>
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>
 }) => {
   const { minIntervalMs, now, sleep } = options
   let nextSlot = 0
@@ -42,7 +42,10 @@ export const createRateGate = (options: {
      * Waits for this caller's turn. False, without waiting, when that turn
      * comes after `deadline`.
      */
-    acquire: async (deadline: number): Promise<boolean> => {
+    acquire: async (
+      deadline: number,
+      signal?: AbortSignal,
+    ): Promise<boolean> => {
       for (;;) {
         const startAt = availableAt()
         if (startAt > deadline) return false
@@ -51,7 +54,7 @@ export const createRateGate = (options: {
           nextSlot = startAt + minIntervalMs
           return true
         }
-        await sleep(wait)
+        await sleep(wait, signal)
       }
     },
   }
