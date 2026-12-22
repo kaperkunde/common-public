@@ -158,6 +158,15 @@ describe("openAICompatibleEmbeddings", () => {
     expect(long.sent).toHaveLength(1)
   })
 
+  it("does not call a passed deadline a rate limit", async () => {
+    const { provider } = setup({ maxBatchItems: 1 })
+
+    expect(await provider.embed(["a", "b"], { deadline: 0 })).toMatchObject({
+      ok: true,
+      usage: { requests: 2 },
+    })
+  })
+
   it("returns a rate limit that outlasts the wait, with what was used", async () => {
     const { provider } = setup({ maxBatchItems: 1 }, [
       (sent) => answer(sent.body.input),

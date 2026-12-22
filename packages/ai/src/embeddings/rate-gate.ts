@@ -39,8 +39,8 @@ export const createRateGate = (options: {
       cooldownUntil = Math.max(cooldownUntil, now() + ms)
     },
     /**
-     * Waits for this caller's turn. False, without waiting, when that turn
-     * comes after `deadline`.
+     * Waits for this caller's turn. False, without waiting, when it would
+     * have to wait past `deadline`; a turn that is free now is always given.
      */
     acquire: async (
       deadline: number,
@@ -48,12 +48,12 @@ export const createRateGate = (options: {
     ): Promise<boolean> => {
       for (;;) {
         const startAt = availableAt()
-        if (startAt > deadline) return false
         const wait = startAt - now()
         if (wait <= 0) {
           nextSlot = startAt + minIntervalMs
           return true
         }
+        if (startAt > deadline) return false
         await sleep(wait, signal)
       }
     },
