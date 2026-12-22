@@ -20,7 +20,7 @@ Each has its own README. `@kaperkunde/config` is the first; the rest follow:
 | `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                                                    |
 | `@kaperkunde/stripe`         | The checked Stripe webhook core                                                                                       |
 | `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI                                      |
-| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, test fakes                            |
+| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, embeddings, test fakes                |
 | `@kaperkunde/jobs`           | Job queue: one pending row per scope, leases, reclaim and sweep                                                       |
 | `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                                                    |
 | `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components                                   |
