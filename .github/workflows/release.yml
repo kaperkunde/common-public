@@ -35,9 +35,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          publish: pnpm release
-          title: Version packages
-          commit: Version packages
+          publish-script: pnpm release
+          pr-title: Version packages
+          commit-message: Version packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
