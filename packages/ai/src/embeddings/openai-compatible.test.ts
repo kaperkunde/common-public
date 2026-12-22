@@ -145,6 +145,19 @@ describe("openAICompatibleEmbeddings", () => {
     expect(slept).toEqual([7_000, 2_000])
   })
 
+  it("heeds a 5xx's Retry-After, and passes on one too long", async () => {
+    const short = setup({}, [status(503, { "retry-after": "5" })])
+    const long = setup({}, [status(503, { "retry-after": "120" })])
+
+    expect(await short.provider.embed(["a"])).toMatchObject({ ok: true })
+    expect(short.slept).toEqual([5_000])
+    expect(await long.provider.embed(["a"])).toMatchObject({
+      code: "UNAVAILABLE",
+      retryAfterMs: 120_000,
+    })
+    expect(long.sent).toHaveLength(1)
+  })
+
   it("returns a rate limit that outlasts the wait, with what was used", async () => {
     const { provider } = setup({ maxBatchItems: 1 }, [
       (sent) => answer(sent.body.input),

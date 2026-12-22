@@ -252,8 +252,11 @@ export const openAICompatibleEmbeddings = (
         status,
       }
       if (status < 500) return failure
-      const pause = backoffMs(attempt, random)
-      if (attempt >= maxRetries || now() + pause > deadline) return failure
+      const asked = parseRetryAfter(response.headers.get("retry-after"), now())
+      const pause = asked ?? backoffMs(attempt, random)
+      if (attempt >= maxRetries || now() + pause > deadline) {
+        return { ...failure, retryAfterMs: asked }
+      }
       await sleep(pause, signal)
     }
   }
