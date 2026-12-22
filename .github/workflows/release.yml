@@ -41,3 +41,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+      # changeset publish only reports the registry's last answer. npm's debug
+      # logs also say what the OIDC token exchange did, so print those lines,
+      # and blank anything shaped like a credential.
+      - name: Show what npm logged about the publish
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for log in "$HOME"/.npm/_logs/*-debug-*.log; do
+            grep -q ' publish' "$log" || continue
+            echo "== ${log##*/}"
+            { grep -E '^[0-9]+ ((info|verbose) (using|title|argv)|(silly|verbose|info|http|warn|error) (oidc|publish|provenance|fetch|http|code|404))( |$)' "$log" || true; } |
+              sed -E \
+                -e 's/(bearer|basic) +[^ "]+/\1 ***/Ig' \
+                -e 's/eyJ[A-Za-z0-9_.-]+/***/g' \
+                -e 's/npm_[A-Za-z0-9_-]{8,}/***/g' \
+                -e 's/(_auth[A-Za-z]*|authId)([=:/]) *[^ "&]+/\1\2***/Ig' |
+              tail -n 80
+          done
