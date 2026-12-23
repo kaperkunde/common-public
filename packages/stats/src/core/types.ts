@@ -82,6 +82,10 @@ export type FunnelStepDefinition = { event: string; label: string }
  * A rule that keeps a journey out of a funnel's counts. A journey that never
  * said what the attribute was stays in: it has not identified itself yet, and
  * dropping it would hide the first drop-off.
+ *
+ * The center keeps a filter as the one value it lets through, so a filter an
+ * app declares there needs `include` with exactly one value; `syncConfig`
+ * leaves out (and reports) any other.
  */
 export type FunnelFilter = {
   key: string
@@ -107,13 +111,26 @@ export type FunnelDefinition = {
 /** Which of a site's pages are its home and its lead pages, and which are never recorded. */
 export type StatsPages = { home: string[]; lead: string[]; ignore: string[] }
 
+/** A funnel's filter on the wire: journeys that said something other than `equals` are left out. */
+export type StatsFunnelFilter = {
+  key: string
+  label: string
+  attr: string
+  equals: string
+}
+
+/** A funnel as the center takes it. */
+export type StatsFunnelDefinition = Omit<FunnelDefinition, "filters"> & {
+  filters?: StatsFunnelFilter[]
+}
+
 export type StatsConfigRequest = {
-  funnels: FunnelDefinition[]
+  funnels: StatsFunnelDefinition[]
   pages?: StatsPages
 }
 
 export type StatsConfigView = {
-  funnels: FunnelDefinition[]
+  funnels: StatsFunnelDefinition[]
   pages: StatsPages
 }
 

@@ -75,7 +75,7 @@ export const signup = defineFunnel({
       key: "new",
       label: "New accounts only",
       attr: "user_type",
-      exclude: ["existing"],
+      include: ["new"],
     },
   ],
 })
@@ -109,7 +109,10 @@ step of a funnel whose key is not `[a-z0-9_-]{1,40}` is not recorded.
   `funnelStep` the browser's `journeyId()` to join the steps the server records to the ones
   the page did; across page loads the store joins them by visitor.
 - `stats.syncConfig()`: declares the funnels and pages to the center
-  (`PUT /api/v1/stats/config`), idempotently. Call it at boot.
+  (`PUT /api/v1/stats/config`), idempotently. Call it at boot. The center keeps a funnel's
+  filter as the one value it lets through, so declare it with `include` and one value. A
+  filter with `exclude`, or with several values, is left out of the declaration and reported
+  to `onError`; the funnel itself is still declared.
 - `stats.flush()`: before a process ends.
 
 ### The beacon route
@@ -251,5 +254,6 @@ const events = await sink.waitForEvents(1)
 
 `npx stats-sink --port=4101` starts it for a Playwright `webServer`; `GET /stub/stats`
 answers `{ events, config }`. An event the center would drop as `invalid` is dropped
-and counted here too, so a test sees it go missing. `@kaperkunde/tokens`' stand-in center takes the same two
+and counted here too, so a test sees it go missing, and a declaration with a filter the
+center would refuse is answered 400. `@kaperkunde/tokens`' stand-in center takes the same two
 routes.
