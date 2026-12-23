@@ -79,6 +79,39 @@ export const requestOf = (step: StepUsageLike): RequestTokens => {
   }
 }
 
+/**
+ * What Anthropic says a streamed request used as its answer begins: the whole
+ * input, and the few output tokens so far. It is all there is to read of a
+ * request that never finishes. Undefined for any other chunk, and for one
+ * without a message id, which could not be told from the finished request.
+ */
+export const startedRequestOf = (chunk: {
+  type: string
+  kind?: string
+  providerMetadata?: Record<string, unknown>
+}): { id: string; step: StepUsageLike } | undefined => {
+  if (chunk.type !== "custom" || chunk.kind !== "anthropic.message_start") {
+    return undefined
+  }
+  const raw = rawUsageOf(chunk)
+  const { id } = (chunk.providerMetadata?.anthropic ?? {}) as { id?: unknown }
+  if (!raw || typeof id !== "string" || !id) return undefined
+  const read = count(raw.cache_read_input_tokens)
+  const written = count(raw.cache_creation_input_tokens)
+  return {
+    id,
+    step: {
+      usage: {
+        // Anthropic counts the cached part apart from the rest; the SDK's total holds both.
+        inputTokens: count(raw.input_tokens) + read + written,
+        outputTokens: count(raw.output_tokens),
+        inputTokenDetails: { cacheReadTokens: read, cacheWriteTokens: written },
+      },
+      providerMetadata: chunk.providerMetadata,
+    },
+  }
+}
+
 /** What a ledger keeps of a call's requests. */
 export type CallRequests = {
   /** One entry a request; empty for a call with no steps to read. */

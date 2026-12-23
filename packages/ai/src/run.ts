@@ -13,6 +13,7 @@ import { chatModel, type ResolvedBackend } from "./provider"
 import { fitCall, tracedCall, type StepLike, type TraceCall } from "./trace"
 import {
   requestsOf,
+  startedRequestOf,
   type CallRequests,
   type RequestTokens,
   type StepUsageLike,
@@ -101,7 +102,10 @@ export type LlmUsageRow<C> = {
   /**
    * True when this attempt threw. `requests` then holds every request the
    * provider reported before it did (none, if it died before the first), and
-   * those tokens were consumed: record and charge them like any other.
+   * those tokens were consumed: record and charge them like any other. The
+   * request that was still being answered is among them only where the provider
+   * says what it used up front (Anthropic, streamed): its input is whole, its
+   * `outputTokens` only what was counted as the answer began.
    */
   failed?: true
   /** What kind of failure, without any of its text: a timeout, the caller's abort, or anything else. */
@@ -279,15 +283,23 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
     let requests: CallRequests = requestsOf([])
     const started = Date.now()
     const steps: StepLike[] = []
-    const finished: StepUsageLike[] = []
+    const answered: { id: string; step: StepUsageLike }[] = []
+    const begun = new Map<string, StepUsageLike>()
     let failure: string | undefined
     let failureKind: LlmUsageRow<C>["failureKind"]
-    // Every finished step is kept as it lands, so a call that dies in the
-    // middle of a tool loop still reports the requests the provider billed.
     const onStepFinish: ModelRun<TOOLS, C>["onStepFinish"] = (step) => {
       steps.push(step)
-      finished.push(step)
       return run.onStepFinish?.(step)
+    }
+    // Every request is kept as it is answered, so a call that dies in the
+    // middle of a tool loop still reports what the provider billed. Not as its
+    // step finishes: that is after its tools ran, and they may never end.
+    const onLanguageModelCallEnd = ({
+      responseId,
+      usage,
+      providerMetadata,
+    }: StepUsageLike & { responseId: string }) => {
+      answered.push({ id: responseId, step: { usage, providerMetadata } })
     }
     try {
       const args = {
@@ -308,6 +320,7 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
         },
         abortSignal: run.abortSignal,
         onStepFinish,
+        onLanguageModelCallEnd,
       }
       let streamFailure: unknown
       const { onStream } = run
@@ -317,6 +330,8 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
             streamText({
               ...args,
               onChunk: ({ chunk }) => {
+                const request = startedRequestOf(chunk)
+                if (request) begun.set(request.id, request.step)
                 try {
                   onStream(chunk)
                 } catch {
@@ -363,8 +378,15 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
       throw error
     } finally {
       // A failed attempt has no result to read: what the provider reported is
-      // the steps that finished.
-      if (failureKind) requests = requestsOf(finished)
+      // the requests it answered, then any it began and never finished. They
+      // are told apart by id, as a chunk may be read after its request ended.
+      if (failureKind) {
+        for (const { id } of answered) begun.delete(id)
+        requests = requestsOf([
+          ...answered.map(({ step }) => step),
+          ...begun.values(),
+        ])
+      }
       const row: LlmUsageRow<C> = {
         kind: "llm",
         context: run.context,
