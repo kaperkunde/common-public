@@ -38,6 +38,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@kaperkunde/security": "workspace:^",
     "ws": "^8.23.4"
   },
   "devDependencies": {

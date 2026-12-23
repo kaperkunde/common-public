@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
 
+import { clientIpFromHeaders } from "@kaperkunde/security"
+
 import { wireFunnel } from "../core/funnel"
 import { cleanPath, matchesAny } from "../core/path"
 import { browserOf, deviceOf, isBot, osOf } from "../core/ua"
@@ -113,7 +115,7 @@ export type Stats = {
   allows(kind: "step" | "event", funnelOrName: string, step?: string): boolean
   /** Does the path pass the ignore list? */
   tracked(path: string): boolean
-  /** Who a request counts as for rate limits: today's visitor id, else the address. */
+  /** Who a request counts as for rate limits: today's visitor id, else the address (an IPv6 one's /64). */
   visitorKey(headers: HeaderBag): string
   /** Numbers for tests. */
   queued(): number
@@ -198,7 +200,12 @@ export function createStats(options: StatsOptions = {}): Stats {
   const doFetch = options.fetch ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
   const retryMs = options.retryMs ?? 500
-  const clientIp = options.clientIp ?? defaultClientIp
+  const readClientIp = options.clientIp ?? defaultClientIp
+  /** The client's address, an IPv6 one as its /64: a client usually holds all of it and changes address within it. */
+  const clientIp = (headers: HeaderBag): string => {
+    const address = readClientIp(headers).trim()
+    return address && clientIpFromHeaders(new Headers(), { peer: address })
+  }
 
   const report = (error: unknown) => {
     try {

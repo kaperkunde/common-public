@@ -309,6 +309,65 @@ describe("a connector with a key pcp.gg does not know", () => {
   })
 })
 
+describe("the relay's connection limit", () => {
+  /** The status of one upgrade request, said by a proxy to be from `client`. */
+  const attempt = (port: number, client: string) =>
+    new Promise<number>((resolve, reject) => {
+      const request = http.request({
+        host: "127.0.0.1",
+        port,
+        path: "/v1/connect",
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+          "X-Forwarded-For": client,
+        },
+      })
+      request.on("upgrade", (response, socket) => {
+        socket.destroy()
+        resolve(response.statusCode!)
+      })
+      request.on("response", (response) => {
+        response.resume()
+        resolve(response.statusCode!)
+      })
+      request.on("error", reject)
+      request.end()
+    })
+
+  it.each([
+    [
+      "an IPv6 client by its /64",
+      (i: number) => `2001:db8::${i.toString(16)}`,
+      "2001:db8:0:1::1",
+    ],
+    ["an IPv4 client by its address", () => "198.51.100.4", "198.51.100.5"],
+    [
+      "an IPv4-mapped client by its IPv4 address",
+      (i: number) => (i % 2 ? "::ffff:198.51.100.4" : "198.51.100.4"),
+      "::ffff:198.51.100.5",
+    ],
+  ])("counts %s", async (_name, client, other) => {
+    const relay = createRelay({
+      directory: new FakeDirectory(),
+      trustProxy: true,
+    })
+    const port = await listen(relay.tunnelServer)
+
+    try {
+      for (let i = 1; i <= 20; i += 1) {
+        expect(await attempt(port, client(i))).toBe(101)
+      }
+      expect(await attempt(port, client(21))).toBe(429)
+      expect(await attempt(port, other)).toBe(101)
+    } finally {
+      await relay.close()
+    }
+  })
+})
+
 describe("traffic counts", () => {
   const certificate = makeCertificate()
 

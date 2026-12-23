@@ -32,7 +32,8 @@ funnel step or event it was. **No cookie. No raw IP address and no user agent
 leave the app. No user id exists in the data.**
 
 - **The visitor number** is the first 16 hex characters of an HMAC over the UTC
-  day and the IP address, keyed with the app's own secret. It means nothing
+  day and the IP address (for IPv6 its /64 network, since one device changes
+  address within it), keyed with the app's own secret. It means nothing
   outside its day, so a range counts a returning visitor once per day. Without
   a secret (or an address) it is empty, never a guessable value.
 - **Do Not Track and Global Privacy Control** record nothing: the server checks
@@ -134,8 +135,9 @@ export default nodeBeaconHandler(stats)
 ```
 
 The body is at most 4 KB of JSON; only declared funnel steps and event names are
-recorded; values are cut; each visitor may send 60 a minute (`{ limit }`, or
-`{ rateLimit }` to replace the in-memory limiter); the answer is always 204.
+recorded; values are cut; each visitor may send 60 a minute, an IPv6 one counted by
+their /64 network (`{ limit }`, or `{ rateLimit }` to replace the in-memory
+limiter); the answer is always 204.
 
 ### In the browser
 
