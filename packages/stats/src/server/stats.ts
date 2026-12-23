@@ -114,11 +114,7 @@ export type Stats = {
   allows(kind: "step" | "event", funnelOrName: string, step?: string): boolean
   /** Does the path pass the ignore list? */
   tracked(path: string): boolean
-  /**
-   * Who a request counts as for rate limits: a hash of the day and the address,
-   * else the address. An IPv6 client counts by its /64, so for one this is not
-   * the visitor id its visits are recorded with.
-   */
+  /** Who a request counts as for rate limits: today's visitor id, else the address (an IPv6 one's /64). */
   visitorKey(headers: HeaderBag): string
   /** Numbers for tests. */
   queued(): number
@@ -203,7 +199,12 @@ export function createStats(options: StatsOptions = {}): Stats {
   const doFetch = options.fetch ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
   const retryMs = options.retryMs ?? 500
-  const clientIp = options.clientIp ?? defaultClientIp
+  const readClientIp = options.clientIp ?? defaultClientIp
+  /** The client's address, an IPv6 one as its /64: a client usually holds all of it and changes address within it. */
+  const clientIp = (headers: HeaderBag): string => {
+    const address = readClientIp(headers).trim()
+    return address && clientIpFromHeaders(new Headers(), { peer: address })
+  }
 
   const report = (error: unknown) => {
     try {
@@ -439,11 +440,7 @@ export function createStats(options: StatsOptions = {}): Stats {
     },
     tracked,
     visitorKey(bag) {
-      const address = clientIp(bag).trim()
-      // An IPv6 client is limited by its /64: it usually holds all of it. The
-      // visitor id of a recorded visit stays on the full address.
-      const ip =
-        address && clientIpFromHeaders(new Headers(), { peer: address })
+      const ip = clientIp(bag)
       return (
         visitorId({ secret: options.hmacSecret, ip, at: now() }) || ip || "anon"
       )

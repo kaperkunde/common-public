@@ -11,6 +11,7 @@ import {
   createStats,
   nodeBeaconHandler,
   memoryRateLimit,
+  visitorId,
 } from "./index"
 import type { StatsOptions } from "./index"
 
@@ -620,13 +621,26 @@ describe("beaconHandler", () => {
     },
   )
 
-  it("keeps the recorded visitor id on the full address", async () => {
+  it("records an IPv6 visitor by their /64, as the limit counts them", async () => {
     const { stats, sink } = await setup()
-    for (const ip of ["2001:db8::1", "2001:db8::2"]) {
-      await stats.pageview(browser({ "x-forwarded-for": ip }), { path: "/" })
-    }
+    const visits = ["2001:db8::1", "2001:db8::2", "2001:db8:0:1::1"].map((ip) =>
+      browser({ "x-forwarded-for": ip }),
+    )
+    for (const headers of visits) await stats.pageview(headers, { path: "/" })
     await stats.flush()
-    expect(new Set(sink.events().map((e) => e.visitor)).size).toBe(2)
+    const ids = sink.events().map((e) => e.visitor)
+    expect(ids[0]).toMatch(/^[0-9a-f]{16}$/)
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).not.toBe(ids[0])
+    expect(visits.map((headers) => stats.visitorKey(headers))).toEqual(ids)
+  })
+
+  it("leaves an IPv4 visitor's id as it was", async () => {
+    const now = () => new Date("2026-01-02T12:00:00Z")
+    const { stats } = await setup({ now })
+    expect(stats.visitorKey(browser())).toBe(
+      visitorId({ secret: "secret", ip: "198.51.100.4", at: now() }),
+    )
   })
 
   it("keys a request nobody named as anon", async () => {
