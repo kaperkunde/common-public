@@ -26,7 +26,7 @@ import {
  */
 
 export type Transport = {
-  send(frame: Uint8Array): void
+  send(frame: Uint8Array<ArrayBuffer>): void
   /** Bytes the transport has queued but not yet written to the network. */
   bufferedAmount(): number
 }

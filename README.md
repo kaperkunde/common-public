@@ -26,6 +26,7 @@ Each has its own README:
 | `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components                                   |
 | `@kaperkunde/waitlist`       | A beta waiting list kept by the Token Center: join, bypass reports, the acceptance webhook and the two branded emails |
 | `@kaperkunde/stats`          | Cookie-free visit statistics: the app's tracker and beacon, the ClickHouse store, a Ghost reader and the charts       |
+| `@kaperkunde/kaido`          | Files issues in Kaido: client, redacting reports, route and form, MCP and AI tools, a stand-in for tests              |
 
 ## Public or private
 

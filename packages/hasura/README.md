@@ -6,7 +6,7 @@ server and user clients, the GraphQL courier, hook helpers, and the
 your app. Nothing in here names a table, role or env var; the app passes them.
 
 Peer dependencies (all optional, install what you import): `@apollo/client`
-^3.13, `graphql` ^16, `graphql-ws` ^6, `react` ^19.
+^4.3 (which itself needs `rxjs` ^7), `graphql` ^17, `graphql-ws` ^6, `react` ^19.
 
 ## `@kaperkunde/hasura/server`
 
