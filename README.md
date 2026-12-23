@@ -8,8 +8,6 @@ written once, tested here, and kept up to date in every app by Renovate.
 
 Each has its own README:
 
-
-
 | Package                      | What it does                                                                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `@kaperkunde/config`         | ESLint, Prettier, tsconfig, Vitest and Playwright presets; the Renovate preset                                        |
