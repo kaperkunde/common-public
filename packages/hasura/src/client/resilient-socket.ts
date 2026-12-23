@@ -7,6 +7,7 @@ import {
   nextLossStep,
   onReturnStep,
   reconnectPolicy,
+  socketLooksDead,
   type GiveUpReason,
   type ReconnectPolicy,
   type Round,
@@ -46,6 +47,12 @@ export type ResilientSocket = Client & {
   onStatus: (listener: (status: ReconnectStatus) => void) => () => void
   /** What the socket underneath is doing, and when it last said anything. */
   socketState: () => { state: SocketState; lastActivityAt: number }
+  /**
+   * Something else says the network was away (an HTTP request failed and then got through, the
+   * browser went online): an open socket silent for `staleMs` (default `deadAfterMs`) is closed
+   * and brought back, since it may have died meanwhile without knowing it.
+   */
+  probe: (staleMs?: number) => void
 }
 
 type Entry = {
@@ -60,8 +67,8 @@ type Entry = {
  * A graphql-ws client whose subscriptions survive the socket dropping.
  *
  * A subscription whose socket closes is parked instead of failed, so Apollo
- * keeps its data and nothing on screen flashes empty or unmounts (a playing
- * deck keeps playing). Parked subscriptions are subscribed again on the same
+ * keeps its data and nothing on screen flashes empty or unmounts (media playing
+ * keeps playing). Parked subscriptions are subscribed again on the same
  * client once the page is visible, by the rules in `./reconnect`; only when a
  * round gives up are they failed, which is what draws the manual screen. A
  * return to the page after a long silence reconnects an open socket that may
@@ -93,6 +100,9 @@ export const createResilientSocket = (
   let waiting = false
   let lastReturnAt: number | null = null
   let disposed = false
+  // Whether the server answered a ping on this socket (then silence means a dead socket).
+  let answersPings = false
+  let liveness: unknown
 
   const setStatus = (next: ReconnectStatus) => {
     if (next.kind === status.kind) return
@@ -178,9 +188,14 @@ export const createResilientSocket = (
             () => "ready" as const,
             () => "refused" as const,
           ),
-        new Promise<"late">((resolve) => {
-          timer = setTimer(() => resolve("late"), left)
-        }),
+        // A persistent socket waits for its token however long it takes (a dead zone).
+        ...(policy.persistent
+          ? []
+          : [
+              new Promise<"late">((resolve) => {
+                timer = setTimer(() => resolve("late"), left)
+              }),
+            ]),
       ])
       clear(timer)
       preparing = false
@@ -214,7 +229,7 @@ export const createResilientSocket = (
       round = { startedAt: now(), attempts: 0 }
       waiting = false
       setStatus({ kind: "reconnecting", since: round.startedAt })
-      deadline = setTimer(onDeadline, policy.budgetMs)
+      if (!policy.persistent) deadline = setTimer(onDeadline, policy.budgetMs)
     }
     stepTimer = setTimer(() => void tryAgain(), decision.delayMs)
   }
@@ -238,13 +253,46 @@ export const createResilientSocket = (
     step()
   }
 
+  const stopLiveness = () => {
+    clear(liveness)
+    liveness = undefined
+  }
+  /** While open, looks every third of `deadAfterMs` for a socket that has died silently. */
+  const watchLiveness = () => {
+    stopLiveness()
+    if (disposed || !(policy.deadAfterMs > 0)) return
+    liveness = setTimer(
+      () => {
+        liveness = undefined
+        if (disposed || socket !== "open") return
+        if (
+          socketLooksDead({
+            page: page.state(),
+            socket,
+            answersPings,
+            lastActivityAt,
+            now: now(),
+            policy,
+          })
+        ) {
+          inner.terminate()
+          return
+        }
+        watchLiveness()
+      },
+      Math.max(1_000, Math.round(policy.deadAfterMs / 3)),
+    )
+  }
+
   const offInner = [
     inner.on("connecting", () => {
       socket = "connecting"
     }),
     inner.on("connected", () => {
       socket = "open"
+      answersPings = false
       lastActivityAt = now()
+      watchLiveness()
       if (![...entries].some((entry) => entry.parked)) {
         endRound()
         setStatus({ kind: "ok" })
@@ -253,8 +301,12 @@ export const createResilientSocket = (
     inner.on("message", () => {
       lastActivityAt = now()
     }),
+    inner.on("pong", (received) => {
+      if (received) answersPings = true
+    }),
     inner.on("closed", () => {
       socket = "closed"
+      stopLiveness()
     }),
   ]
 
@@ -306,6 +358,7 @@ export const createResilientSocket = (
     terminate: () => inner.terminate(),
     dispose: () => {
       disposed = true
+      stopLiveness()
       endRound()
       offPage()
       offInner.forEach((off) => off())
@@ -320,5 +373,10 @@ export const createResilientSocket = (
       }
     },
     socketState: () => ({ state: socket, lastActivityAt }),
+    probe: (staleMs) => {
+      if (disposed || socket !== "open") return
+      if (now() - lastActivityAt >= (staleMs ?? policy.deadAfterMs))
+        inner.terminate()
+    },
   }
 }

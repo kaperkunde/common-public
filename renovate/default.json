@@ -3,49 +3,39 @@
   "description": "Kaperkunde's shared Renovate preset: github>kaperkunde/common-public//renovate/default",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "rangeStrategy": "bump",
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "1 day",
+  "internalChecksFilter": "strict",
   "prConcurrentLimit": 5,
   "timezone": "Europe/Amsterdam",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
   "packageRules": [
     {
-      "description": "Our own packages: as soon as they are released, grouped, and merged once the app's checks pass. Majors wait for a person.",
+      "description": "Our own packages: as soon as they are released, grouped, and merged once the app's checks pass.",
       "matchPackageNames": ["@kaperkunde/**"],
       "groupName": "Kaperkunde shared packages",
       "minimumReleaseAge": null,
       "schedule": ["at any time"]
     },
     {
-      "matchPackageNames": ["@kaperkunde/**"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true,
-      "automergeType": "pr",
-      "platformAutomerge": false
-    },
-    {
-      "description": "Everything else that is not a major: one grouped pull request a week.",
+      "description": "Everything else that is not a major: one grouped pull request a week, of releases at least a day old.",
       "matchPackageNames": ["!@kaperkunde/**"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
       "groupName": "Third-party updates",
       "schedule": ["before 6am on monday"]
     },
     {
-      "description": "Third-party patches merge themselves once the checks pass.",
-      "matchPackageNames": ["!@kaperkunde/**"],
-      "matchUpdateTypes": ["patch", "digest"],
-      "automerge": true,
-      "automergeType": "pr",
-      "platformAutomerge": false
-    },
-    {
-      "description": "A third-party major waits for approval on the dependency dashboard, so a new Next or React never arrives unasked.",
-      "matchPackageNames": ["!@kaperkunde/**"],
+      "description": "Majors (ours and third-party) each get a pull request of their own once the release is a day old, and merge themselves once the checks pass, like everything else. A major whose checks fail stays open for a person.",
       "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": false
     }
   ],
   "lockFileMaintenance": {
+    "description": "No release-age hold: the PR is regenerated every time the base branch moves, so some locked package is always too new and the hold never clears. pnpm's own minimumReleaseAge still keeps day-old releases out of a pnpm app's install.",
     "enabled": true,
     "schedule": ["before 6am on monday"],
+    "minimumReleaseAge": null,
     "automerge": true
   }
 }

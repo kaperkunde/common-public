@@ -20,9 +20,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -33,11 +33,29 @@ jobs:
       # needs npm 11.5.1 or later; Node 24's own npm can be older.
       - run: npm install -g npm@11.21.1
       - run: pnpm install --frozen-lockfile
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          publish: pnpm release
-          title: Version packages
-          commit: Version packages
+          publish-script: pnpm release
+          pr-title: Version packages
+          commit-message: Version packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+      # changeset publish only reports the registry's last answer. npm's debug
+      # logs also say what the OIDC token exchange did, so print those lines,
+      # and blank anything shaped like a credential.
+      - name: Show what npm logged about the publish
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for log in "$HOME"/.npm/_logs/*-debug-*.log; do
+            grep -q ' publish' "$log" || continue
+            echo "== ${log##*/}"
+            { grep -E '^[0-9]+ ((info|verbose) (using|title|argv)|(silly|verbose|info|http|warn|error) (oidc|publish|provenance|fetch|http|code|404))( |$)' "$log" || true; } |
+              sed -E \
+                -e 's/(bearer|basic) +[^ "]+/\1 ***/Ig' \
+                -e 's/eyJ[A-Za-z0-9_.-]+/***/g' \
+                -e 's/npm_[A-Za-z0-9_-]{8,}/***/g' \
+                -e 's/(_auth[A-Za-z]*|authId)([=:/]) *[^ "&]+/\1\2***/Ig' |
+              tail -n 80
+          done

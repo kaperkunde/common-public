@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/stats",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Cookie-free visit statistics: the tracker apps run, the ClickHouse store and Ghost readers the Token Center uses, and the charts that draw them.",
   "license": "MIT",
   "type": "module",
@@ -61,8 +61,11 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "@kaperkunde/security": "workspace:^"
+  },
   "peerDependencies": {
-    "@clickhouse/client": "^1.25.0",
+    "@clickhouse/client": "^1.26.0",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
@@ -74,8 +77,8 @@
     }
   },
   "devDependencies": {
-    "@clickhouse/client": "1.25.0",
-    "@types/react": "19.3.3",
+    "@clickhouse/client": "1.26.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
     "react": "19.3.1",

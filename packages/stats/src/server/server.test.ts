@@ -4,13 +4,14 @@ import type { AddressInfo } from "node:net"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { defineFunnel } from "../index"
+import { defineFunnel, statsEventProblem } from "../index"
 import { startStatsSink, type StatsSink } from "../testing"
 import {
   beaconHandler,
   createStats,
   nodeBeaconHandler,
   memoryRateLimit,
+  visitorId,
 } from "./index"
 import type { StatsOptions } from "./index"
 
@@ -216,6 +217,173 @@ describe("createStats rules", () => {
   })
 })
 
+describe("only what the center takes", () => {
+  const plain = (extra: Record<string, string> = {}) =>
+    new Headers({
+      "user-agent": CHROME,
+      host: "plek.je",
+      "x-forwarded-for": "198.51.100.4",
+      ...extra,
+    })
+
+  it("leaves country out when neither the CDN nor a lookup could tell", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(plain(), { path: "/" })
+    await stats.flush()
+    const [event] = sink.events()
+    expect(event).toBeDefined()
+    expect(event).not.toHaveProperty("country")
+    expect(statsEventProblem(event)).toBeUndefined()
+  })
+
+  it("leaves country out when the lookup answers nothing, unknown or junk", async () => {
+    const answers = ["", "XX", "T1", "zzz", "1A", " "]
+    let i = 0
+    const { stats, sink } = await setup({ country: () => answers[i++]! })
+    for (const _ of answers) await stats.pageview(plain(), { path: "/" })
+    await stats.flush()
+    expect(sink.events()).toHaveLength(answers.length)
+    for (const event of sink.events()) {
+      expect(event).not.toHaveProperty("country")
+      expect(statsEventProblem(event)).toBeUndefined()
+    }
+  })
+
+  it("leaves country out when the lookup throws", async () => {
+    const { stats, sink } = await setup({
+      country: () => {
+        throw new Error("no database")
+      },
+      onError: () => undefined,
+    })
+    await stats.pageview(plain(), { path: "/" })
+    await stats.flush()
+    expect(sink.events()[0]).not.toHaveProperty("country")
+  })
+
+  it("sends a journey only when it is one the center reads", async () => {
+    const { stats, sink } = await setup()
+    const good = "11111111-1111-4111-8111-111111111111"
+    for (const journey of [good, "not a journey", "abc", "a".repeat(41)])
+      await stats.funnelStep(plain(), "signup", "landing", { journey })
+    await stats.flush()
+    expect(sink.events().map((e) => e.journey)).toEqual([
+      good,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
+  it("records no step of a funnel whose key the center would refuse", async () => {
+    const { stats, sink } = await setup()
+    await stats.funnelStep(plain(), "sign.up", "landing")
+    await stats.funnelStep(plain(), "s".repeat(41), "landing")
+    await stats.funnelStep(plain(), "Signup", "landing")
+    await stats.funnelStep(plain(), "", "landing")
+    await stats.flush()
+    expect(stats.queued()).toBe(0)
+    expect(sink.events()).toEqual([])
+  })
+
+  it("cuts an attribute's value to 64 characters", async () => {
+    const { stats, sink } = await setup()
+    await stats.event(plain(), "cta_click", {
+      attrs: { user_type: "x".repeat(200) },
+    })
+    await stats.flush()
+    const [event] = sink.events()
+    expect(event?.attrs?.user_type).toBe("x".repeat(64))
+    expect(statsEventProblem(event)).toBeUndefined()
+  })
+
+  it("records nothing for a host longer than 253 characters", async () => {
+    const { stats, sink } = await setup()
+    await stats.pageview(plain(), { path: "/", host: "a".repeat(254) })
+    await stats.pageview(plain({ host: "b".repeat(254) }), { path: "/" })
+    await stats.flush()
+    expect(sink.events()).toEqual([])
+  })
+
+  it("leaves out a referring host longer than 253 characters", async () => {
+    const { stats, sink } = await setup()
+    const long = `${"r".repeat(60)}.`.repeat(5) + "nl"
+    await stats.pageview(plain(), { path: "/", referrer: `https://${long}/` })
+    await stats.flush()
+    const [event] = sink.events()
+    expect(event).toBeDefined()
+    expect(event).not.toHaveProperty("referrerHost")
+  })
+
+  it("builds nothing the center would drop, whatever it is handed", async () => {
+    const { stats, sink } = await setup({ country: () => "" })
+    const noisy: Parameters<typeof stats.pageview>[1] = {
+      path: `/${"p".repeat(600)}?utm_source=${"s".repeat(150)}&ref=${"r".repeat(90)}`,
+      referrer: "https://www.example.com/a",
+      journey: "z".repeat(64),
+      utmMedium: "m".repeat(150),
+      utmCampaign: "c".repeat(150),
+      attrs: {
+        a: "1".repeat(300),
+        b: "2",
+        c: "3",
+        d: "4",
+        e: "5",
+        f: "6",
+        "Bad Key": "x",
+        [`k${"k".repeat(40)}`]: "y",
+      },
+    }
+    await stats.pageview(plain(), noisy)
+    await stats.event(plain(), "cta_click", noisy)
+    await stats.funnelStep(plain(), "signup", "account", noisy)
+    await stats.pageview(plain({ "cf-ipcountry": "XX" }), { path: "" })
+    await stats.pageview(plain(), { path: "relative/page" })
+    await stats.flush()
+    expect(sink.events()).toHaveLength(4)
+    for (const event of sink.events())
+      expect(statsEventProblem(event)).toBeUndefined()
+  })
+})
+
+describe("the test sink", () => {
+  it("drops and counts an event the center would refuse, as the center does", async () => {
+    const sink = await startStatsSink()
+    try {
+      const res = await fetch(`${sink.url}/api/v1/stats/events`, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer k",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          events: [
+            { host: "plek.je", kind: "pageview", path: "/", visitor: "" },
+            {
+              host: "plek.je",
+              kind: "pageview",
+              path: "/",
+              visitor: "",
+              journey: "not a journey",
+            },
+            { host: "plek.je", kind: "pageview", path: "x", visitor: "" },
+          ],
+        }),
+      })
+      const body = (await res.json()) as {
+        accepted: number
+        dropped: number
+        reasons: Record<string, number>
+      }
+      expect(body).toMatchObject({ accepted: 1, dropped: 2 })
+      expect(body.reasons.invalid).toBe(2)
+      expect(sink.events()).toHaveLength(1)
+    } finally {
+      await sink.close()
+    }
+  })
+})
+
 describe("batching and retry", () => {
   it("sends at maxBatch and in requests of at most 500", async () => {
     const { stats, sink } = await setup({ maxBatch: 3 })
@@ -289,6 +457,78 @@ describe("batching and retry", () => {
     expect(sink.config()?.pages.lead).toEqual(["/features"])
   })
 
+  it("declares a filter as the one value the center keeps", async () => {
+    const { stats, sink } = await setup({
+      funnels: [
+        {
+          ...signup,
+          breakdowns: ["user_type"],
+          filters: [
+            { key: "new", label: "New", attr: "user_type", include: ["new"] },
+          ],
+        },
+      ],
+    })
+    expect(await stats.syncConfig()).toEqual({ ok: true })
+    expect(sink.config()?.funnels).toEqual([
+      {
+        ...signup,
+        breakdowns: ["user_type"],
+        filters: [
+          { key: "new", label: "New", attr: "user_type", equals: "new" },
+        ],
+      },
+    ])
+  })
+
+  it("still declares a funnel whose filter the center cannot take, and says so", async () => {
+    const onError = vi.fn()
+    const filter = { label: "New", attr: "user_type" }
+    const { stats, sink } = await setup({
+      onError,
+      funnels: [
+        {
+          ...signup,
+          filters: [
+            { ...filter, key: "not_existing", exclude: ["existing"] },
+            { ...filter, key: "either", include: ["new", "invited"] },
+            { ...filter, key: "new", include: ["new"] },
+          ],
+        },
+      ],
+      pages: { home: ["/"], lead: [], ignore: [] },
+    })
+    expect(await stats.syncConfig()).toEqual({ ok: true })
+    expect(sink.config()?.funnels[0]?.filters?.map((f) => f.key)).toEqual([
+      "new",
+    ])
+    expect(sink.config()?.pages.home).toEqual(["/"])
+    expect(onError.mock.calls.map(([e]) => (e as Error).message)).toEqual([
+      expect.stringContaining('"not_existing" of funnel "signup"'),
+      expect.stringContaining('"either" of funnel "signup"'),
+    ])
+  })
+
+  it("has a sink that refuses a filter the center would refuse", async () => {
+    const { sink } = await setup()
+    const res = await fetch(`${sink.url}/api/v1/stats/config`, {
+      method: "PUT",
+      headers: { authorization: "Bearer sk_test" },
+      body: JSON.stringify({
+        funnels: [
+          {
+            ...signup,
+            filters: [
+              { key: "new", label: "New", attr: "a", exclude: ["existing"] },
+            ],
+          },
+        ],
+      }),
+    })
+    expect(res.status).toBe(400)
+    expect(sink.config()).toBeNull()
+  })
+
   it("is refused by a sink with another key", async () => {
     const { stats } = await setup({ appKey: "wrong" })
     expect(await stats.syncConfig()).toMatchObject({ ok: false, status: 401 })
@@ -318,7 +558,7 @@ describe("beaconHandler", () => {
           path: "/features",
           referrer: "https://news.example.org/a",
           utmSource: "nl",
-          journey: "j1",
+          journey: "22222222-2222-4222-8222-222222222222",
         },
         { referer: "https://plek.je/features" },
       ),
@@ -329,7 +569,7 @@ describe("beaconHandler", () => {
       path: "/features",
       referrerHost: "news.example.org",
       utmSource: "nl",
-      journey: "j1",
+      journey: "22222222-2222-4222-8222-222222222222",
     })
   })
 
@@ -388,7 +628,8 @@ describe("beaconHandler", () => {
       }),
     )
     await stats.flush()
-    expect(sink.events()[0]!.attrs!.label).toHaveLength(200)
+    // The center keeps attribute values of at most 64 characters.
+    expect(sink.events()[0]!.attrs!.label).toHaveLength(64)
   })
 
   it("honours Do Not Track in the request too", async () => {
@@ -426,6 +667,57 @@ describe("beaconHandler", () => {
     )
     await stats.flush()
     expect(sink.events().map((e) => e.path)).toEqual(["/a", "/c"])
+  })
+
+  it.each([
+    ["with a secret", {}],
+    ["without a secret", { hmacSecret: undefined }],
+    [
+      "with the app's own clientIp",
+      { clientIp: (h) => (h as Headers).get("x-forwarded-for") ?? "" },
+    ],
+  ] as [string, Partial<StatsOptions>][])(
+    "limits an IPv6 visitor by their /64, %s",
+    async (_name, options) => {
+      const { stats, sink } = await setup(options)
+      const handler = beaconHandler(stats, { limit: 1 })
+      for (const [path, ip] of [
+        ["/a", "2001:db8::1"],
+        ["/b", "2001:db8::2"],
+        ["/c", "2001:db8:0:1::1"],
+      ] as const) {
+        await handler(post({ t: "pageview", path }, { "x-forwarded-for": ip }))
+      }
+      await stats.flush()
+      expect(sink.events().map((e) => e.path)).toEqual(["/a", "/c"])
+    },
+  )
+
+  it("records an IPv6 visitor by their /64, as the limit counts them", async () => {
+    const { stats, sink } = await setup()
+    const visits = ["2001:db8::1", "2001:db8::2", "2001:db8:0:1::1"].map((ip) =>
+      browser({ "x-forwarded-for": ip }),
+    )
+    for (const headers of visits) await stats.pageview(headers, { path: "/" })
+    await stats.flush()
+    const ids = sink.events().map((e) => e.visitor)
+    expect(ids[0]).toMatch(/^[0-9a-f]{16}$/)
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).not.toBe(ids[0])
+    expect(visits.map((headers) => stats.visitorKey(headers))).toEqual(ids)
+  })
+
+  it("leaves an IPv4 visitor's id as it was", async () => {
+    const now = () => new Date("2026-01-02T12:00:00Z")
+    const { stats } = await setup({ now })
+    expect(stats.visitorKey(browser())).toBe(
+      visitorId({ secret: "secret", ip: "198.51.100.4", at: now() }),
+    )
+  })
+
+  it("keys a request nobody named as anon", async () => {
+    const { stats } = await setup()
+    expect(stats.visitorKey(new Headers())).toBe("anon")
   })
 })
 

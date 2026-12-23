@@ -50,6 +50,11 @@ export type UserClientOptions = {
   /** The page's visibility and return events. The browser's by default. */
   page?: PageSignals
   refreshBeforeMs?: number
+  /**
+   * How often the socket pings the server (graphql-ws `keepAlive`), so that a socket that died
+   * silently is noticed (`reconnect.deadAfterMs`). Default 10s; 0 turns it off.
+   */
+  keepAliveMs?: number
   /** The Apollo cache; a fresh one by default. */
   cache?: InMemoryCache
 }
@@ -101,6 +106,7 @@ export const createUserClient = (
       // The tries are the wrapper's: they wait while the page is hidden, and
       // a subscription keeps its data while they run.
       retryAttempts: 0,
+      keepAlive: options.keepAliveMs ?? 10_000,
       connectionParams: async () => ({
         headers: headersFor(await tokens.get()),
       }),

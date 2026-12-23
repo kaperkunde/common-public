@@ -5,7 +5,7 @@
   "engines": {
     "node": ">=24.24.0"
   },
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@10.34.10",
   "scripts": {
     "build": "pnpm -r --filter \"./packages/*\" build",
     "lint": "eslint .",
@@ -15,18 +15,19 @@
     "typecheck": "pnpm -r --filter \"./packages/*\" typecheck",
     "test": "vitest run --passWithNoTests",
     "changeset": "changeset",
-    "release": "pnpm build && changeset publish"
+    "trust:setup": "node scripts/npm-trust.mjs",
+    "release": "pnpm build && node scripts/npm-trust.mjs --check && changeset publish"
   },
   "devDependencies": {
-    "@changesets/cli": "3.1.0",
+    "@changesets/cli": "3.2.0",
     "@eslint/js": "9.39.5",
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "eslint": "9.39.5",
-    "globals": "16.5.0",
-    "prettier": "3.10.2",
-    "tsdown": "0.23.8",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "tsdown": "0.23.11",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.74.0",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
   }
 }

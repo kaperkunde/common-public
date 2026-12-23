@@ -1,10 +1,13 @@
 import {
   EVENT_NAME_PATTERN,
+  FUNNEL_KEY_PATTERN,
   type FunnelDefinition,
   type FunnelFilter,
   type FunnelRow,
   type FunnelSegment,
   type FunnelStep,
+  type StatsFunnelDefinition,
+  type StatsFunnelFilter,
 } from "./types"
 import { canonicalSource } from "./source"
 
@@ -19,8 +22,8 @@ export const UNKNOWN = "unknown"
  * declaration (a bad key, no steps, a repeated step), so it fails at boot.
  */
 export function defineFunnel<const T extends FunnelDefinition>(def: T): T {
-  if (!EVENT_NAME_PATTERN.test(def.key))
-    throw new Error(`funnel key "${def.key}" must match ${EVENT_NAME_PATTERN}`)
+  if (!FUNNEL_KEY_PATTERN.test(def.key))
+    throw new Error(`funnel key "${def.key}" must match ${FUNNEL_KEY_PATTERN}`)
   if (!def.name.trim()) throw new Error(`funnel "${def.key}" needs a name`)
   if (def.steps.length < 2)
     throw new Error(`funnel "${def.key}" needs at least two steps`)
@@ -43,6 +46,29 @@ export function defineFunnel<const T extends FunnelDefinition>(def: T): T {
       )
   }
   return def
+}
+
+/**
+ * The funnel as the center takes it, and the keys of the filters it cannot
+ * take: a filter there is one value to keep, so `exclude`, or `include` with
+ * several values, has no form on the wire. One such filter would have the
+ * center refuse the app's whole declaration, so it is left out instead.
+ */
+export function wireFunnel(def: FunnelDefinition): {
+  funnel: StatsFunnelDefinition
+  omitted: string[]
+} {
+  const { filters, ...rest } = def
+  if (!filters) return { funnel: rest, omitted: [] }
+  const sent: StatsFunnelFilter[] = []
+  const omitted: string[] = []
+  for (const { key, label, attr, include, exclude } of filters) {
+    const [equals, ...others] = include ?? []
+    if (equals && others.length === 0 && !exclude?.includes(equals))
+      sent.push({ key, label, attr, equals })
+    else omitted.push(key)
+  }
+  return { funnel: { ...rest, filters: sent }, omitted }
 }
 
 /** 1-based index of the furthest declared step among those a journey sent (0 when none). */

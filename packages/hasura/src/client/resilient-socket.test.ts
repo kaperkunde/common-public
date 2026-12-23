@@ -45,6 +45,10 @@ const fakeClient = () => {
     raw: client,
     connect: () => emit("connected"),
     message: () => emit("message"),
+    pong: () => {
+      emit("message")
+      emit("pong", true)
+    },
     drop,
     push: (value: unknown) => subs.forEach((sink) => sink.next(value)),
     subscribes: () => subscribes,
@@ -91,13 +95,17 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const setUp = (prepare?: (cause: unknown) => Promise<void> | void) => {
+const setUp = (
+  prepare?: (cause: unknown) => Promise<void> | void,
+  policy?: Parameters<typeof createResilientSocket>[0]["policy"],
+) => {
   const inner = fakeClient()
   const page = fakePage()
   const socket = createResilientSocket({
     client: inner.client,
     page: page.signals,
     prepare,
+    policy,
   })
   return { inner, page, socket }
 }
@@ -266,5 +274,91 @@ describe("createResilientSocket", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(inner.subscribes()).toBe(1)
     expect(socket.status().kind).toBe("ok")
+  })
+})
+
+describe("a socket that must outlive a dead zone", () => {
+  it("never gives up while persistent, offline or not, and comes back when it can", async () => {
+    const { inner, page, socket } = setUp(undefined, { persistent: true })
+    const s = sink()
+    socket.subscribe({ query: "subscription { a }" }, s)
+    inner.connect()
+    page.offline()
+    inner.drop({ code: 1006, reason: "" })
+    for (let i = 0; i < 40; i++) {
+      await vi.advanceTimersByTimeAsync(3_000)
+      if (inner.live() > 0) inner.drop({ code: 1006, reason: "" })
+    }
+    // Two minutes on: still parked, the screen as it was.
+    expect(s.error).not.toHaveBeenCalled()
+    expect(socket.status().kind).toBe("reconnecting")
+    page.show("online")
+    await vi.advanceTimersByTimeAsync(7_000)
+    inner.connect()
+    expect(socket.status().kind).toBe("ok")
+    expect(s.error).not.toHaveBeenCalled()
+  })
+
+  it("waits for its token however long it takes, when persistent", async () => {
+    let release: () => void = () => undefined
+    const prepare = vi.fn(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    )
+    const { inner, socket } = setUp(prepare, { persistent: true })
+    const s = sink()
+    socket.subscribe({ query: "subscription { a }" }, s)
+    inner.connect()
+    inner.drop({ code: 1006, reason: "" })
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(s.error).not.toHaveBeenCalled()
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(inner.subscribes()).toBe(2)
+  })
+
+  // 2026-12-03: the deck's socket went quiet at 11:55:20 in a car's dead zone and was only
+  // replaced at 11:57:58; its subscriptions (the party's Pause among them) heard nothing meanwhile.
+  it("closes an open socket that answered pings and then went silent", async () => {
+    const { inner, socket } = setUp()
+    socket.subscribe({ query: "subscription { a }" }, sink())
+    inner.connect()
+    inner.pong()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(inner.raw.terminate).not.toHaveBeenCalled()
+    // Looked at every third of deadAfterMs (25 s): noticed within 34 s of the last word.
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(inner.raw.terminate).toHaveBeenCalledOnce()
+    expect(socket.status().kind).toBe("reconnecting")
+  })
+
+  it("leaves a quiet socket alone when the server never answered a ping", async () => {
+    const { inner, socket } = setUp()
+    socket.subscribe({ query: "subscription { a }" }, sink())
+    inner.connect()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(inner.raw.terminate).not.toHaveBeenCalled()
+  })
+
+  it("keeps a socket whose pongs keep coming", async () => {
+    const { inner, socket } = setUp()
+    socket.subscribe({ query: "subscription { a }" }, sink())
+    inner.connect()
+    for (let i = 0; i < 12; i++) {
+      inner.pong()
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect(inner.raw.terminate).not.toHaveBeenCalled()
+  })
+
+  it("closes a socket silent past the given time when asked to look", async () => {
+    const { inner, socket } = setUp()
+    socket.subscribe({ query: "subscription { a }" }, sink())
+    inner.connect()
+    await vi.advanceTimersByTimeAsync(5_000)
+    socket.probe(10_000)
+    expect(inner.raw.terminate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(6_000)
+    socket.probe(10_000)
+    expect(inner.raw.terminate).toHaveBeenCalledOnce()
   })
 })

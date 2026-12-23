@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto"
 
+import { clientIpFromHeaders } from "@kaperkunde/security"
+
+import { wireFunnel } from "../core/funnel"
 import { cleanPath, matchesAny } from "../core/path"
 import { browserOf, deviceOf, isBot, osOf } from "../core/ua"
 import {
+  ATTR_KEY_PATTERN,
   EVENT_NAME_PATTERN,
+  FUNNEL_KEY_PATTERN,
+  JOURNEY_PATTERN,
+  MAX_ATTR_VALUE,
   MAX_ATTRS,
   MAX_BATCH_EVENTS,
+  MAX_HOST,
   MAX_REF,
   MAX_VALUE,
   type FunnelDefinition,
@@ -15,6 +23,7 @@ import {
   type StatsPages,
 } from "../core/types"
 import {
+  countryCode,
   defaultClientIp,
   defaultCountry,
   hostOf,
@@ -106,7 +115,7 @@ export type Stats = {
   allows(kind: "step" | "event", funnelOrName: string, step?: string): boolean
   /** Does the path pass the ignore list? */
   tracked(path: string): boolean
-  /** Who a request counts as for rate limits: today's visitor id, else the address. */
+  /** Who a request counts as for rate limits: today's visitor id, else the address (an IPv6 one's /64). */
   visitorKey(headers: HeaderBag): string
   /** Numbers for tests. */
   queued(): number
@@ -163,8 +172,8 @@ function cleanAttrs(
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(attrs)) {
     if (Object.keys(out).length >= MAX_ATTRS) break
-    if (!/^[a-z0-9_]{1,32}$/.test(key)) continue
-    const text = clip(value)
+    if (!ATTR_KEY_PATTERN.test(key)) continue
+    const text = clip(value, MAX_ATTR_VALUE)
     if (text) out[key] = text
   }
   return Object.keys(out).length ? out : undefined
@@ -191,7 +200,12 @@ export function createStats(options: StatsOptions = {}): Stats {
   const doFetch = options.fetch ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
   const retryMs = options.retryMs ?? 500
-  const clientIp = options.clientIp ?? defaultClientIp
+  const readClientIp = options.clientIp ?? defaultClientIp
+  /** The client's address, an IPv6 one as its /64: a client usually holds all of it and changes address within it. */
+  const clientIp = (headers: HeaderBag): string => {
+    const address = readClientIp(headers).trim()
+    return address && clientIpFromHeaders(new Headers(), { peer: address })
+  }
 
   const report = (error: unknown) => {
     try {
@@ -286,9 +300,11 @@ export function createStats(options: StatsOptions = {}): Stats {
       const path = cleanPath(input.path ?? "")
       if (!path || !tracked(path)) return
       const host = (input.host ?? hostOf(bag))
+        .trim()
         .toLowerCase()
         .replace(/:\d+$/, "")
-      if (!host) return
+      // No real host is longer, and the center drops the event outright.
+      if (!host || host.length > MAX_HOST) return
 
       const query = queryOf(input.query, input.path)
       const ua = readHeader(bag, "user-agent")
@@ -296,14 +312,11 @@ export function createStats(options: StatsOptions = {}): Stats {
       let country = defaultCountry(bag)
       if (!country && options.country) {
         try {
-          country = String((await options.country(bag)) ?? "")
-            .trim()
-            .toUpperCase()
+          country = countryCode(await options.country(bag))
         } catch (error) {
           report(error)
         }
       }
-      if (!/^[A-Z]{2}$/.test(country)) country = ""
 
       const referrer =
         input.referrer !== undefined
@@ -331,19 +344,21 @@ export function createStats(options: StatsOptions = {}): Stats {
           ip: clientIp(bag),
           at,
         }),
-        country,
         device: deviceOf(ua),
         browser: browserOf(ua),
         os: osOf(ua),
       }
+      // Unknown is said by leaving it out: an older center refused "".
+      if (country) event.country = country
       if (named?.name) event.name = named.name
       if (named?.funnel) event.funnel = named.funnel
       if (named?.step) event.step = named.step
       if (kind === "pageview" && !entry) event.entry = false
       const journey = clip(input.journey, 64)
-      if (journey) event.journey = journey
+      if (JOURNEY_PATTERN.test(journey)) event.journey = journey
       const referrerHost = referrerHostOf(referrer, host)
-      if (referrerHost) event.referrerHost = referrerHost
+      if (referrerHost && referrerHost.length <= MAX_HOST)
+        event.referrerHost = referrerHost
       const utmSource = clip(
         input.utmSource ?? query.get("utm_source") ?? "",
         64,
@@ -378,7 +393,8 @@ export function createStats(options: StatsOptions = {}): Stats {
       return record("event", bag, { path: "/", ...input }, { name })
     },
     funnelStep: (bag, funnel, step, input = {}) => {
-      if (!EVENT_NAME_PATTERN.test(step)) return Promise.resolve()
+      if (!FUNNEL_KEY_PATTERN.test(funnel) || !EVENT_NAME_PATTERN.test(step))
+        return Promise.resolve()
       return record(
         "event",
         bag,
@@ -394,8 +410,16 @@ export function createStats(options: StatsOptions = {}): Stats {
     async syncConfig() {
       if (!enabled) return { ok: false, error: "not configured" }
       try {
+        const wired = funnels.map(wireFunnel)
+        for (const { funnel, omitted } of wired)
+          for (const key of omitted)
+            report(
+              new Error(
+                `stats: filter "${key}" of funnel "${funnel.key}" was not declared: the center takes only \`include\` with one value`,
+              ),
+            )
         const body: StatsConfigRequest = {
-          funnels,
+          funnels: wired.map(({ funnel }) => funnel),
           ...(options.pages ? { pages: options.pages } : {}),
         }
         const res = await doFetch(`${centerUrl}/api/v1/stats/config`, {

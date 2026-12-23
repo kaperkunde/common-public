@@ -6,7 +6,7 @@ written once, tested here, and kept up to date in every app by Renovate.
 
 ## Packages
 
-Each has its own README. `@kaperkunde/config` is the first; the rest follow:
+Each has its own README:
 
 | Package                      | What it does                                                                                                          |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -20,7 +20,7 @@ Each has its own README. `@kaperkunde/config` is the first; the rest follow:
 | `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                                                    |
 | `@kaperkunde/stripe`         | The checked Stripe webhook core                                                                                       |
 | `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI                                      |
-| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, test fakes                            |
+| `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, embeddings, test fakes                |
 | `@kaperkunde/jobs`           | Job queue: one pending row per scope, leases, reclaim and sweep                                                       |
 | `@kaperkunde/ui`             | Design tokens and primitives for the Tailwind apps                                                                    |
 | `@kaperkunde/tokens`         | Client for the Token Center: gateway config, webhooks, wallet routes and components                                   |
@@ -53,3 +53,34 @@ pnpm changeset        # in every pull request that changes a package
 
 Releases are automatic: merging to `main` opens or updates a "Version
 packages" pull request; merging that publishes to npm.
+
+## New package
+
+First see whether it can be a new subpath of a package that does the same job
+(as `@kaperkunde/ai/embeddings` is): that needs no setup at npm.
+
+npm wants a person with two-factor authentication to create a package and to add
+its trusted publisher (the "trust"); a token or a CI job cannot. That is once per
+package: every release after it is automatic. `pnpm trust:setup` does it for all
+packages that need it in one go:
+
+1. Merge everything else first. Just before merging the "Version packages" pull
+   request, check out its branch, `changeset-release/main`: only there do the
+   packages have the versions about to be released. npm drops a trust that has
+   not published within 2 days, though it still lists it.
+2. In a terminal, after `npm login --auth-type=web`, run `pnpm trust:setup`. Add
+   `--first-publish <pkg>` for each package npm does not have yet; that publishes
+   a `0.0.0` placeholder. `--dry-run` prints the plan and needs no login.
+3. At the first approval of a trust, tick "skip two-factor authentication for
+   the next 5 minutes", so that it covers the others too.
+
+It gives a new trust to every package that has a version to release and that no
+trusted publisher has released yet, and leaves the rest alone. An expired trust
+stays beside the new one. npm's docs say to delete it first; adding beside it saves
+approvals but is untested. `--renew <pkg>` deletes the old trust first, for any
+package.
+
+A missing or expired trust fails the release with `E404 Not Found - PUT`; the
+release run warns about each package it could happen to. Run `pnpm trust:setup`
+(from `main` now, as the pull request is merged), then re-run the failed job. If it
+fails again, do the same with `--renew <pkg>`.

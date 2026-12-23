@@ -1,5 +1,11 @@
 # @kaperkunde/ui
 
+## 0.3.0
+
+### Minor Changes
+
+- d2c93b2: Add the `honne` theme, the first with a light and a dark mode (dark follows the system, or `data-theme` on `<html>`).
+
 ## 0.2.2
 
 ### Patch Changes

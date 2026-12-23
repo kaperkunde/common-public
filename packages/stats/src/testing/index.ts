@@ -6,6 +6,7 @@ import {
 } from "node:http"
 import type { AddressInfo } from "node:net"
 
+import { statsEventProblem } from "../core/event"
 import {
   STATS_DROP_REASONS,
   type StatsConfigRequest,
@@ -89,14 +90,18 @@ export async function startStatsSink(
           : null
         if (!batch || batch.length > 500)
           return reply(res, 400, { error: { code: "invalid_request" } })
-        events.push(...batch)
+        // What the center would drop as invalid is dropped here too, so an
+        // app's test sees the event go missing rather than pass.
+        const valid = batch.filter((event) => !statsEventProblem(event))
+        events.push(...valid)
         for (const wake of waiters.splice(0)) wake()
         const reasons = Object.fromEntries(
           STATS_DROP_REASONS.map((r) => [r, 0]),
         ) as StatsEventsResponse["reasons"]
+        reasons.invalid = batch.length - valid.length
         return reply(res, 202, {
-          accepted: batch.length,
-          dropped: 0,
+          accepted: valid.length,
+          dropped: batch.length - valid.length,
           reasons,
         } satisfies StatsEventsResponse)
       }
@@ -104,6 +109,11 @@ export async function startStatsSink(
         if (method === "PUT") {
           try {
             const body = JSON.parse(await readBody(req)) as StatsConfigRequest
+            // The center refuses the whole declaration for one filter
+            // without its value, so an app's test must see that here too.
+            const filters = (body.funnels ?? []).flatMap((f) => f.filters ?? [])
+            if (filters.some((f) => typeof f.equals !== "string" || !f.equals))
+              return reply(res, 400, { error: { code: "invalid_request" } })
             config = {
               funnels: body.funnels ?? [],
               pages: body.pages ?? { home: [], lead: [], ignore: [] },

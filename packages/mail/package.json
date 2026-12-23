@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/mail",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "One themed email template, SMTP under an app's own settings, and Mailpit helpers for tests.",
   "license": "MIT",
   "type": "module",
@@ -35,10 +35,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "nodemailer": ">=10.6.4"
+    "nodemailer": ">=10.6.8"
   },
   "devDependencies": {
-    "nodemailer": "10.6.4"
+    "nodemailer": "10.6.8"
   },
   "publishConfig": {
     "access": "public",

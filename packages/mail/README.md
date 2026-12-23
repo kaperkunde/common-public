@@ -33,3 +33,6 @@ action, an optional second link and footnote, the message's own links (an
 unsubscribe), and a required `reason`. The theme holds the brand's name, logo,
 colours, fonts, footer links and operator line. The plain-text part lists the
 call to action first, which is what `firstLink` reads.
+
+`quote` (optional, one string per line) draws someone else's words, such as an
+answer, as an inset block after the paragraphs, and as `> ` lines in the text part.

@@ -1,9 +1,10 @@
-import { cimd } from "@better-auth/cimd"
+import type { cimd } from "@better-auth/cimd"
 import { fetchClientMetadataResource } from "@better-auth/cimd/node"
 import { mcp } from "@better-auth/mcp"
 import type { BetterAuthPlugin } from "better-auth"
 import { jwt } from "better-auth/plugins"
 
+import { cimdWithoutDiscovery, splitBudgetDiscovery } from "./cimd"
 import type { McpUrls } from "./urls"
 
 /** The plugins the preset adds, by type, so `auth.api` knows their endpoints. */
@@ -24,7 +25,8 @@ export type McpPresetPlugins<Extra extends readonly BetterAuthPlugin[] = []> = [
  * - `mcp`: authorization code and refresh token only (every token belongs to
  *   a person who approved it), open dynamic registration, an hour's access
  *   token and a refresh token for `refreshDays`;
- * - `cimd` for clients that identify with a metadata document (Claude);
+ * - `cimd` for clients that identify with a metadata document (Claude), where
+ *   lookups of unknown clients can not use up those of stored ones;
  * - the rate limit, in production only, with room for the OAuth endpoints
  *   every connector reaches from one provider's egress range.
  *
@@ -54,6 +56,10 @@ export function mcpAuthPreset<
   extraPlugins?: Extra
   disabledPaths?: readonly string[]
 }) {
+  const cimdOptions = {
+    fetchClientMetadataResource,
+    metadataProfile: "mcp-2026-07-28",
+  } as const
   return {
     disabledPaths: ["/token", ...disabledPaths],
     rateLimit: {
@@ -80,8 +86,9 @@ export function mcpAuthPreset<
         allowUnauthenticatedClientRegistration: true,
         accessTokenExpiresIn: 60 * 60,
         refreshTokenExpiresIn: 60 * 60 * 24 * refreshDays,
+        extensions: [{ clientDiscovery: splitBudgetDiscovery(cimdOptions) }],
       }),
-      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+      cimdWithoutDiscovery(cimdOptions),
       ...extraPlugins,
     ] as unknown as McpPresetPlugins<[...Extra]>,
   }

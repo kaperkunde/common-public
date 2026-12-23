@@ -7,6 +7,8 @@ import {
   isNewReturn,
   nextLossStep,
   onReturnStep,
+  reconnectPolicy,
+  socketLooksDead,
 } from "./reconnect"
 
 const shown = { visible: true, online: true }
@@ -143,5 +145,61 @@ describe("isConnectionFailure", () => {
     expect(isConnectionFailure({ code: 1006, reason: "" })).toBe(true)
     expect(isConnectionFailure(new Error("socket"))).toBe(true)
     expect(isConnectionFailure([{ message: "no such field" }])).toBe(false)
+  })
+})
+
+describe("persistent and dead sockets", () => {
+  const visible = { visible: true, online: true }
+  it("a persistent round never gives up for tries, time or the network", () => {
+    const policy = reconnectPolicy({ persistent: true })
+    expect(
+      nextLossStep({
+        round: { startedAt: 0, attempts: 50 },
+        page: visible,
+        now: 10 * 60_000,
+        policy,
+      }),
+    ).toEqual({ kind: "retry", delayMs: 6_000 })
+    expect(
+      nextLossStep({
+        round: null,
+        page: { visible: true, online: false },
+        now: 0,
+        policy,
+      }),
+    ).toEqual({ kind: "retry", delayMs: 6_000 })
+    expect(
+      nextLossStep({ round: null, page: visible, now: 0, policy }),
+    ).toEqual({ kind: "retry", delayMs: 0 })
+    expect(
+      nextLossStep({
+        round: null,
+        page: visible,
+        now: 0,
+        refused: true,
+        policy,
+      }),
+    ).toEqual({ kind: "give-up", reason: "refused" })
+  })
+
+  it("calls a socket dead only when the server answers pings and has gone silent", () => {
+    const base = {
+      page: visible,
+      socket: "open" as const,
+      answersPings: true,
+      lastActivityAt: 0,
+    }
+    expect(socketLooksDead({ ...base, now: 24_999 })).toBe(false)
+    expect(socketLooksDead({ ...base, now: 25_000 })).toBe(true)
+    expect(socketLooksDead({ ...base, answersPings: false, now: 60_000 })).toBe(
+      false,
+    )
+    expect(
+      socketLooksDead({
+        ...base,
+        page: { visible: false, online: true },
+        now: 60_000,
+      }),
+    ).toBe(false)
   })
 })

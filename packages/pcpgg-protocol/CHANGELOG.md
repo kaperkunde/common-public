@@ -1,5 +1,27 @@
 # @kaperkunde/pcpgg-protocol
 
+## 0.2.1
+
+### Patch Changes
+
+- 268c66c: Per-address limits count an IPv6 client by its /64 network, as `@kaperkunde/security` does, so a client can no longer get around them by changing address within the /64 it holds. In `pcpgg-protocol` this is the relay's limit of 20 connection attempts a minute; in `stats` it is `visitorKey`, which the beacon handlers limit by, also with an app's own `clientIp`. An IPv4-mapped address counts as its IPv4 address. Both packages now depend on `@kaperkunde/security`.
+
+  `stats` also makes the recorded visitor id from the /64, so an IPv6 visitor whose address changes during the day counts once. Visitor counts can drop a little: people who share a /64 count as one visitor, as people behind one IPv4 address already do.
+
+  **Migration:** nothing to do. On the day of the upgrade an IPv6 visitor may count twice, once under the old id and once under the new. IPv4 visitor ids stay the same.
+
+## 0.2.0
+
+### Minor Changes
+
+- bbb5eff: `RelayOptions.onTraffic(deviceId, { toPcp, fromPcp })`, optional: called as
+  bytes pass through a device's tunnel, with how many moved since the last call
+  (`toPcp` from the outside client, `fromPcp` back). Counts only, never data, an
+  address or the name asked for; the app decides what to keep (pcp.gg adds them
+  up per name per day). It runs inline, adds no buffering, and an exception it
+  throws is ignored so it can never break a connection. Leaving it out behaves
+  exactly as before. No wire change: `PROTOCOL_VERSION` stays.
+
 ## 0.1.2
 
 ### Patch Changes

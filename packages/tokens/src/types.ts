@@ -238,7 +238,7 @@ export type GatewayOpenAIError = {
 // ---------------------------------------------------------------------------------------------
 
 /** Providers the center talks to with its own keys. Airdrops/grants lock to one of these. */
-export type ProviderId = "anthropic" | "openai" | "elevenlabs"
+export type ProviderId = "anthropic" | "openai" | "elevenlabs" | "orq"
 export type Protocol = "anthropic" | "openai"
 export type Source = "tokens" | "own"
 /** Per user, as apps with a bring-your-own model have it. Default for a user with an own endpoint: own_then_tokens. */
@@ -494,6 +494,11 @@ export type ModelInfo = {
   price: ModelPrice
 }
 
+/**
+ * A voice an app may use (`GET /api/v1/voices`). `GET /api/v1/voices/:id/sample` answers a short
+ * mp3 of it saying a fixed line, for a "play a sample" button: made once on the house's account,
+ * kept, and charged to nobody (no call, no wallet).
+ */
 export type VoiceInfo = {
   id: string
   name: string
@@ -790,6 +795,13 @@ export type SpeechRequest = {
   model?: string
   response_format?: "mp3" | "opus" | "wav"
   speed?: number
+  /**
+   * BCP-47 tag of the language the text is in, e.g. "nl-NL"; optional (leaving it out behaves
+   * exactly as before). At most 35 characters that `Intl.getCanonicalLocales` accepts, else
+   * `invalid_request` (path `language`). A Realtime voice is told the language; an ElevenLabs
+   * model that enforces one (Turbo v2.5, Flash v2.5) gets its base language; other voices ignore it.
+   */
+  language?: string
 }
 
 /** GET /v1/models: one list both SDK families can read. */

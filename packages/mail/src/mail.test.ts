@@ -89,6 +89,37 @@ describe("renderEmail", () => {
   })
 })
 
+describe("quote", () => {
+  const content = {
+    heading: "Hi",
+    paragraphs: ["Hello."],
+    reason: "Because.",
+  }
+
+  it("draws an inset block after the paragraphs and `> ` lines in the text", () => {
+    const rendered = renderEmail(
+      { ...content, quote: ["Line <one>", "", "Line two"] },
+      theme,
+    )
+    expect(rendered.html).toContain(
+      "Line &lt;one&gt;<br />&nbsp;<br />Line two",
+    )
+    expect(rendered.html).toContain(
+      "background:#131720;border:1px solid #2a3242;",
+    )
+    expect(rendered.html.indexOf("Hello.")).toBeLessThan(
+      rendered.html.indexOf("Line &lt;one&gt;"),
+    )
+    expect(rendered.text).toContain("Hello.\n\n> Line <one>\n>\n> Line two\n")
+  })
+
+  it("renders nothing for no quote or an empty one", () => {
+    const plain = renderEmail(content, theme)
+    expect(renderEmail({ ...content, quote: [] }, theme)).toEqual(plain)
+    expect(plain.text).not.toContain("> ")
+  })
+})
+
 describe("smtpSettings", () => {
   it("lets _SECURE say outright whether TLS is implicit", () => {
     const at = (env: Record<string, string>) =>
