@@ -197,7 +197,7 @@ export const createFakeLlm = async (
     const chunks: Buffer[] = []
     req.on("data", (chunk: Buffer) => chunks.push(chunk))
     req.on("end", () => {
-      let body: Record<string, unknown> = {}
+      let body: Record<string, unknown>
       try {
         body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
       } catch {

@@ -62,7 +62,7 @@ export const createServerWatch = (options: ServerWatchOptions) => {
     inFlight = true
     const abort = new AbortController()
     const late = setTimer(() => abort.abort(), timeoutMs)
-    let answer: { ok: boolean; version?: string | null } | null = null
+    let answer: { ok: boolean; version?: string | null } | null
     try {
       answer = await options.check(abort.signal)
     } catch {

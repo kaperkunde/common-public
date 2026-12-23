@@ -30,7 +30,7 @@ Read README.md for the package list and the public-or-private rule.
 pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test
 ```
 
-Toolchain: Node 24, pnpm 10.33, TypeScript 7, Vitest 5, ESLint 9 flat,
+Toolchain: Node 24, pnpm 10.33, TypeScript 7, Vitest 5, ESLint 10 flat,
 Prettier 3. `tsc` is TypeScript 7 (`@typescript/native`); the `typescript`
 package stays on 6 for typescript-eslint, which does not run on 7 yet, and
 tsdown uses it too. `minimumReleaseAge` keeps new third-party releases out for a day.
