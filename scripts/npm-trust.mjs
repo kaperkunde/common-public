@@ -25,21 +25,9 @@
 // Writes get the terminal itself, so npm does its own 2FA in the browser. With
 // "skip for 5 minutes" ticked, the later `npm trust github` calls need no approval.
 
-import { spawnSync } from "node:child_process"
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { rmSync } from "node:fs"
 import { createInterface } from "node:readline/promises"
-import { fileURLToPath } from "node:url"
 import {
-  REPO,
   authRequest,
   decide,
   npmIsNew,
@@ -50,18 +38,14 @@ import {
   toRevoke,
   trustArgs,
 } from "./npm-trust-logic.mjs"
+import {
+  documentOnNpm,
+  npm,
+  packages,
+  placeholder,
+} from "./npm-trust-shared.mjs"
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-const npm = (args, options = {}) => {
-  const r = spawnSync("npm", args, { encoding: "utf8", ...options })
-  return {
-    status: r.status ?? 1,
-    stdout: r.stdout ?? "",
-    stderr: r.stderr ?? "",
-  }
-}
 
 /** Runs a command that writes, with the terminal, so npm can ask for 2FA. */
 const npmWrite = (args, options = {}) =>
@@ -97,48 +81,10 @@ const listTrusts = async (name) => {
   return { ok: false, reason: "npm kept asking for approval" }
 }
 
-const packages = () =>
-  readdirSync(join(root, "packages"))
-    .map((dir) => {
-      try {
-        return JSON.parse(
-          readFileSync(join(root, "packages", dir, "package.json"), "utf8"),
-        )
-      } catch {
-        return undefined
-      }
-    })
-    .filter((p) => p && p.name && !p.private)
-    .map(({ name, version }) => ({ name, version }))
-    .sort((a, b) => a.name.localeCompare(b.name))
-
 /** The package's versions on npm, or undefined when npm does not have it. */
 const versionsOnNpm = async (name) => {
-  const res = await fetch(new URL(name.replace("/", "%2f"), registry))
-  if (res.status === 404) return undefined
-  if (!res.ok) throw new Error(`reading ${name} from npm: HTTP ${res.status}`)
-  return (await res.json()).versions ?? {}
-}
-
-const placeholder = (name) => {
-  const dir = mkdtempSync(join(tmpdir(), "npm-trust-"))
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify(
-      {
-        name,
-        version: "0.0.0",
-        description:
-          "Placeholder so trusted publishing can be set up; the first real release replaces it.",
-        license: "MIT",
-        repository: { type: "git", url: `git+https://github.com/${REPO}.git` },
-      },
-      null,
-      2,
-    ),
-  )
-  return dir
+  const doc = await documentOnNpm(registry, name)
+  return doc && (doc.versions ?? {})
 }
 
 const confirm = async (name) =>

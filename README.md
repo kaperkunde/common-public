@@ -60,10 +60,34 @@ packages" pull request; merging that publishes to npm.
 First see whether it can be a new subpath of a package that does the same job
 (as `@kaperkunde/ai/embeddings` is): that needs no setup at npm.
 
-npm wants a person with two-factor authentication to create a package and to add
-its trusted publisher (the "trust"); a token or a CI job cannot. That is once per
-package: every release after it is automatic. `pnpm trust:setup` does it for all
-packages that need it in one go:
+npm wants a person with two-factor authentication to approve a package's first
+version and to add its trusted publisher (the "trust"); a token or a CI job cannot.
+That is once per package: every release after it is automatic.
+
+```bash
+pnpm release:new @kaperkunde/<package>
+```
+
+does it for one new package. It needs no terminal, so Claude can run it for you,
+but never in CI. The package must be in `packages/`, with a changeset or a version
+to release. The command signs in to npm, publishes a `0.0.0` placeholder, which
+cannot be undone, adds the trust, checks both and signs out again. For each step
+that needs you it prints `APPROVE: <what for> <link>` and waits up to 20 minutes.
+Tick "skip two-factor authentication for the next 5 minutes" at the first approval
+that offers it. npm's docs promise that skip only between `npm trust` commands, so
+it may still ask again for the trust and for the check. If it stops
+halfway, run it again: it continues where it was. Do it just before merging the
+"Version packages" pull request, because npm drops a trust that has not published
+within 2 days.
+
+`npm stage publish` can create a package too: without two-factor authentication,
+and with its own public placeholder, `0.0.0-stage`. A person must still approve the
+staged version, and the trust can only be added after that placeholder exists. So it
+saves no person, and we do not use it.
+
+### Trusts for existing packages
+
+`pnpm trust:setup` adds the trust for all packages that need it in one go:
 
 1. Merge everything else first. Just before merging the "Version packages" pull
    request, check out its branch, `changeset-release/main`: only there do the

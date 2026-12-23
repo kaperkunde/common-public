@@ -46,16 +46,28 @@ export const readNpmJson = (stdout) => {
 }
 
 /**
+ * The error in what `npm ... --json` printed, or undefined. `npm trust github`
+ * prints what it is about to add first, so the error is the last object.
+ */
+export const npmError = (text) => {
+  const all = String(text ?? "")
+  for (const part of [all, all.slice(all.lastIndexOf("\n{") + 1)]) {
+    const r = readNpmJson(part)
+    if (r.ok && isObject(r.data))
+      return isObject(r.data.error) ? r.data.error : r.data
+  }
+  return undefined
+}
+
+/**
  * Does npm's answer say it needs a one-time password (web 2FA)? Non-interactive
  * npm answers {"error":{"code":"EOTP","authUrl":...}} instead of waiting.
  * Returns { authUrl?: string, doneUrl?: string } or undefined. Reads stdout and then stderr.
  */
 export const authRequest = (stdout, stderr = "") => {
   for (const text of [stdout, stderr]) {
-    const r = readNpmJson(text)
-    if (!r.ok || !isObject(r.data)) continue
-    const err = isObject(r.data.error) ? r.data.error : r.data
-    if (err.code === "EOTP") {
+    const err = npmError(text)
+    if (err?.code === "EOTP") {
       return {
         authUrl: first(err, ["authUrl"]),
         doneUrl: first(err, ["doneUrl"]),
@@ -185,6 +197,36 @@ export const releaseWarning = ({ name, version, versions }) => {
     ? "pnpm trust:setup"
     : `pnpm trust:setup --first-publish ${name}`
   return `${name}@${version} would be this package's first release by trusted publishing. If it fails with E404, its trust is missing or expired: run "${setup}", then re-run this job.`
+}
+
+/**
+ * What `pnpm release:new` has to do for a package: { todo: "publish" | "trust" }
+ * or { stop: why }. `found` is its { name, version } in packages/, `changesets`
+ * are the texts in .changeset/, `versions` is undefined when npm lacks it.
+ */
+export const planNew = ({ name, found, changesets, versions }) => {
+  if (!found) return { stop: `${name} is not a public package in packages/` }
+  const waiting = changesets.some((text) => changesetNames(text).includes(name))
+  if (!waiting && found.version === "0.0.0")
+    return {
+      stop: `${name} has nothing to release: no changeset names it and its version is 0.0.0. Run "pnpm changeset" first`,
+    }
+  if (!versions) return { todo: "publish" }
+  // Only the placeholder: an earlier run got this far.
+  if (Object.keys(versions).join() === "0.0.0") return { todo: "trust" }
+  return {
+    stop: `${name} is on npm already. For its trusted publisher, use "pnpm trust:setup"`,
+  }
+}
+
+/** The packages a changeset gives a new version. */
+export const changesetNames = (text) => {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ""
+  return [
+    ...head.matchAll(
+      /^\s*(["']?)([^"'\s:]+)\1\s*:\s*["']?(?:major|minor|patch)\b/gm,
+    ),
+  ].map((m) => m[2])
 }
 
 /** The argument list for adding the trust, never including the environment. */
