@@ -145,7 +145,7 @@ describe("relay and connector", () => {
   beforeAll(async () => {
     // The stand-in for PCP's HTTPS listener: echoes, prefixed.
     pcpHttps = tls.createServer(certificate, (socket) => {
-      socket.on("data", (chunk) => socket.write(Buffer.concat([chunk])))
+      socket.on("data", (chunk: Buffer) => socket.write(Buffer.concat([chunk])))
       socket.on("end", () => socket.end())
     })
     const pcpHttpsPort = await listen(pcpHttps)
@@ -169,8 +169,8 @@ describe("relay and connector", () => {
     // A tap in front of the relay's HTTPS port, keeping what passes.
     tap = net.createServer((client) => {
       const upstream = net.connect(httpsPort, "127.0.0.1")
-      client.on("data", (chunk) => wire.push(chunk))
-      upstream.on("data", (chunk) => wire.push(chunk))
+      client.on("data", (chunk: Buffer) => wire.push(chunk))
+      upstream.on("data", (chunk: Buffer) => wire.push(chunk))
       client.pipe(upstream).pipe(client)
       client.on("error", () => upstream.destroy())
       upstream.on("error", () => client.destroy())
@@ -233,7 +233,7 @@ describe("relay and connector", () => {
     const received: Buffer[] = []
     let total = 0
     const done = new Promise<void>((resolve) =>
-      socket.on("data", (chunk) => {
+      socket.on("data", (chunk: Buffer) => {
         received.push(chunk)
         total += chunk.length
 
