@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 
+import { wireFunnel } from "../core/funnel"
 import { cleanPath, matchesAny } from "../core/path"
 import { browserOf, deviceOf, isBot, osOf } from "../core/ua"
 import {
@@ -402,8 +403,16 @@ export function createStats(options: StatsOptions = {}): Stats {
     async syncConfig() {
       if (!enabled) return { ok: false, error: "not configured" }
       try {
+        const wired = funnels.map(wireFunnel)
+        for (const { funnel, omitted } of wired)
+          for (const key of omitted)
+            report(
+              new Error(
+                `stats: filter "${key}" of funnel "${funnel.key}" was not declared: the center takes only \`include\` with one value`,
+              ),
+            )
         const body: StatsConfigRequest = {
-          funnels,
+          funnels: wired.map(({ funnel }) => funnel),
           ...(options.pages ? { pages: options.pages } : {}),
         }
         const res = await doFetch(`${centerUrl}/api/v1/stats/config`, {
