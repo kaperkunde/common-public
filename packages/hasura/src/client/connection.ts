@@ -4,7 +4,6 @@ import {
   HttpLink,
   InMemoryCache,
   split,
-  type NormalizedCacheObject,
 } from "@apollo/client"
 import { setContext } from "@apollo/client/link/context"
 import { onError } from "@apollo/client/link/error"
@@ -61,8 +60,7 @@ export type UserClientOptions = {
 
 /** One client, the socket under it, and what it takes to let go. */
 export type UserConnection = {
-  // The cache's shape is Apollo's business.
-  client: ApolloClient<NormalizedCacheObject>
+  client: ApolloClient
   /** The socket, wrapped so its subscriptions survive it dropping. */
   socket: ResilientSocket
   /** Down and being tried again by itself, given up, or fine. */
@@ -145,8 +143,8 @@ export const createUserClient = (
     http,
   )
 
-  const noticeLost = onError(({ networkError }) => {
-    if (isConnectionLost(networkError)) watchers.forEach((watch) => watch())
+  const noticeLost = onError(({ error }) => {
+    if (isConnectionLost(error)) watchers.forEach((watch) => watch())
   })
 
   const client = new ApolloClient({
