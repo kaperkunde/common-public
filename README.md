@@ -64,19 +64,23 @@ its trusted publisher (the "trust"); a token or a CI job cannot. That is once pe
 package: every release after it is automatic. `pnpm trust:setup` does it for all
 packages that need it in one go:
 
-1. Merge everything else first, and run it just before merging the "Version
-   packages" pull request: npm drops a trust that has not published within 2
-   days, though it still lists it.
+1. Merge everything else first. Just before merging the "Version packages" pull
+   request, check out its branch, `changeset-release/main`: only there do the
+   packages have the versions about to be released. npm drops a trust that has
+   not published within 2 days, though it still lists it.
 2. In a terminal, after `npm login --auth-type=web`, run `pnpm trust:setup`. Add
    `--first-publish <pkg>` for each package npm does not have yet; that publishes
    a `0.0.0` placeholder. `--dry-run` prints the plan and needs no login.
 3. At the first approval of a trust, tick "skip two-factor authentication for
    the next 5 minutes", so that it covers the others too.
 
-It gives a new trust to every package that no trusted publisher has released yet,
-and leaves the rest alone. `--renew <pkg>` replaces the trust of a package that
-has released before.
+It gives a new trust to every package that has a version to release and that no
+trusted publisher has released yet, and leaves the rest alone. An expired trust
+stays beside the new one. npm's docs say to delete it first; adding beside it saves
+approvals but is untested. `--renew <pkg>` deletes the old trust first, for any
+package.
 
 A missing or expired trust fails the release with `E404 Not Found - PUT`; the
-release run warns about each package it could happen to. Run `pnpm trust:setup`,
-then re-run the failed job.
+release run warns about each package it could happen to. Run `pnpm trust:setup`
+(from `main` now, as the pull request is merged), then re-run the failed job. If it
+fails again, do the same with `--renew <pkg>`.
