@@ -103,7 +103,7 @@ describe("resolveClientIp with a peer", () => {
     expect(
       resolveClientIp(h("9.9.9.9"), { peer: "2001:db8::1" }),
     ).toMatchObject({
-      ip: "2001:db8::1",
+      ip: "2001:db8::",
       untrustedForwarded: true,
     })
     expect(
@@ -127,6 +127,81 @@ describe("resolveClientIp with a peer", () => {
     )
     expect(clientIpFromHeaders(headers, { peerHeader: "x-peer" })).toBe(
       "203.0.113.5",
+    )
+  })
+})
+
+describe("resolveClientIp with IPv6 clients", () => {
+  const paths: Array<
+    [string, (address: string, ipv6Prefix?: number) => string]
+  > = [
+    [
+      "hops",
+      (address, ipv6Prefix) => clientIpFromHeaders(h(address), { ipv6Prefix }),
+    ],
+    [
+      "trusted proxies",
+      (address, ipv6Prefix) =>
+        clientIpFromHeaders(h(`${address}, 10.0.0.1`), {
+          trustedProxies: "10.0.0.0/8",
+          ipv6Prefix,
+        }),
+    ],
+    [
+      "X-Real-IP",
+      (address, ipv6Prefix) =>
+        clientIpFromHeaders(h(undefined, { "x-real-ip": address }), {
+          ipv6Prefix,
+        }),
+    ],
+    [
+      "peer",
+      (address, ipv6Prefix) =>
+        clientIpFromHeaders(h(), { peer: address, ipv6Prefix }),
+    ],
+  ]
+
+  describe.each(paths)("from %s", (_name, key) => {
+    it("gives one key to a /64 and another to the next", () => {
+      expect(key("2001:db8::1")).toBe("2001:db8::")
+      expect(key("2001:db8::2")).toBe("2001:db8::")
+      expect(key("2001:DB8:0:0:ffff:ffff:ffff:ffff")).toBe("2001:db8::")
+      expect(key("2001:db8:0:1::1")).toBe("2001:db8:0:1::")
+    })
+
+    it("takes another prefix", () => {
+      expect(key("2001:db8:1:2ff::1", 56)).toBe("2001:db8:1:200::")
+      expect(key("2001:db8:1:2ff::1", 48)).toBe("2001:db8:1::")
+      expect(key("2001:db8::1", 128)).toBe("2001:db8::1")
+      expect(key("2001:0db8:0::1", 128)).toBe("2001:db8::1")
+    })
+
+    it("keeps IPv4-mapped addresses IPv4, however they are spelled", () => {
+      expect(key("::ffff:1.2.3.4")).toBe("1.2.3.4")
+      expect(key("::ffff:102:304")).toBe("1.2.3.4")
+      expect(key("0:0:0:0:0:FFFF:1.2.3.4")).toBe("1.2.3.4")
+      expect(key("::ffff:1.2.3.5")).toBe("1.2.3.5")
+    })
+  })
+
+  it("keeps loopback itself and drops a zone", () => {
+    expect(resolveClientIp(h(), { peer: "::1" }).ip).toBe("::1")
+    expect(resolveClientIp(h(), { peer: "fe80::1%eth0" }).ip).toBe("fe80::")
+  })
+
+  it("matches proxies on the full address, not the network", () => {
+    const opts = { trustedProxies: "2001:db8::1" }
+    expect(
+      resolveClientIp(h("1.2.3.4"), { ...opts, peer: "2001:db8::1" }).ip,
+    ).toBe("1.2.3.4")
+    expect(
+      resolveClientIp(h("1.2.3.4"), { ...opts, peer: "2001:db8::2" }),
+    ).toEqual({ ip: "2001:db8::", source: "peer", untrustedForwarded: true })
+  })
+
+  it.each([0, 129, 64.5, NaN])("refuses a prefix of %s", (ipv6Prefix) => {
+    expect(() => resolveClientIp(h("1.2.3.4"), { ipv6Prefix })).toThrow(
+      RangeError,
     )
   })
 })
