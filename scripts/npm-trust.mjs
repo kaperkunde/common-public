@@ -1,21 +1,25 @@
 #!/usr/bin/env node
-// Adds npm trusted publishing (kaperkunde/common-public, release.yml) to every
-// public package in packages/. Run by hand from a machine where you are logged
-// in to npm (`npm login --auth-type=web`); never from CI. See README, "New package".
+// Gives every public package in packages/ a working npm trusted publisher
+// (kaperkunde/common-public, release.yml). Run by hand in a terminal where you are
+// logged in to npm (`npm login --auth-type=web`); only --check runs in CI. See
+// README, "New package".
 //
-//   pnpm trust:setup                          add what is missing
-//   pnpm trust:setup --dry-run                print the plan, call nothing that writes
+//   pnpm trust:setup                          add a trust where none has worked yet
+//   pnpm trust:setup --dry-run                print the plan; needs no login
 //   pnpm trust:setup --first-publish <pkg>    publish a 0.0.0 placeholder first, for
 //                                             a package npm does not have yet
+//   pnpm trust:setup --renew <pkg>            also for a package that has released
+//                                             through a trust that is gone since
+//   node scripts/npm-trust.mjs --check        before a release: warn about packages
+//                                             that may have no working trust
 //
-// An existing trust is never changed or revoked. An unclear answer stops the run.
+// npm keeps listing a trust that expired unused, so the plan comes from the public
+// registry: a package that a trusted publisher has released is fine, any other gets
+// a new trust. An old trust for this same workflow is revoked only when npm refuses
+// a second one; any other trust is left alone.
 //
-// npm asks for a one-time password (web 2FA) even for `trust list`. In a real
-// terminal npm waits for you to approve in the browser; with "skip for 5 minutes"
-// ticked, every later call goes through, so the reads and the writes share one
-// approval. Run from anything else, npm answers an EOTP error instead: the
-// script prints its authUrl once and stops, telling you to run it in a terminal.
-// Only npm's stdout is read; "npm notice" lines are ignored.
+// Writes get the terminal itself, so npm does its own 2FA in the browser. With
+// "skip for 5 minutes" ticked, the later `npm trust github` calls need no approval.
 
 import { spawnSync } from "node:child_process"
 import {
@@ -36,9 +40,10 @@ import {
   decide,
   npmIsNew,
   parseArgs,
-  parseTrustCreated,
   parseTrustList,
   redact,
+  releaseWarning,
+  toRevoke,
   trustArgs,
 } from "./npm-trust-logic.mjs"
 
@@ -54,44 +59,38 @@ const npm = (args, options = {}) => {
   }
 }
 
-const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
-const announced = new Set()
+/** Runs a command that writes, with the terminal, so npm can ask for 2FA. */
+const npmWrite = (args, options = {}) =>
+  npm(args, { stdio: "inherit", ...options }).status === 0
+
+const ask = async (question) => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    return (await rl.question(question)).trim()
+  } finally {
+    rl.close()
+  }
+}
 
 /**
- * Runs npm, and when it wants a one-time password: prints the approval address
- * once and, in a terminal, waits for Enter and tries again; otherwise stops and
- * says to run the script in a real terminal.
+ * Reads a package's trusts. The answer is on stdout, so npm cannot do the 2FA
+ * itself here: show the address, then trade the approval for a one-time password.
  */
-const npmAuthed = async (args, options = {}) => {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const r = npm(args, {
-      stdio: ["inherit", "pipe", interactive ? "inherit" : "pipe"],
-      ...options,
-    })
+const listTrusts = async (name) => {
+  const env = { ...process.env }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = npm(["trust", "list", name, "--json"], { env })
     const need = authRequest(r.stdout, r.stderr)
-    if (!need) return r
-    const url = need.authUrl ?? "(npm gave no address; use your authenticator)"
-    if (!announced.has(url)) {
-      announced.add(url)
-      console.error(`npm-trust: npm needs your approval (2FA). Open:\n  ${url}`)
-      console.error(
-        'Tick "skip 2FA for 5 minutes" so the other calls go through.',
-      )
-    }
-    if (!interactive) {
-      console.error(
-        "npm-trust: run this in a real terminal (npm waits for the approval there), then again.",
-      )
-      process.exit(3)
-    }
-    const rl = createInterface({ input: process.stdin, output: process.stdout })
-    try {
-      await rl.question("Press Enter once approved: ")
-    } finally {
-      rl.close()
-    }
+    if (!need)
+      return r.status === 0
+        ? parseTrustList(r.stdout)
+        : { ok: false, reason: redact(r.stderr).trim().split("\n")[0] }
+    if (!need.authUrl || !need.doneUrl) break
+    await ask(`Approve in the browser, then press Enter:\n  ${need.authUrl}\n`)
+    const done = await fetch(need.doneUrl)
+    if (done.status === 200) env.NPM_CONFIG_OTP = (await done.json()).token
   }
-  return { status: 1, stdout: "", stderr: "npm kept asking for approval" }
+  return { ok: false, reason: "npm kept asking for approval" }
 }
 
 const packages = () =>
@@ -106,17 +105,15 @@ const packages = () =>
       }
     })
     .filter((p) => p && p.name && !p.private)
-    .map((p) => p.name)
-    .sort()
+    .map(({ name, version }) => ({ name, version }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 
-/** true / false, or throws when npm's answer is neither "exists" nor E404. */
-const existsOnNpm = (name) => {
-  const r = npm(["view", name, "name", "--json"])
-  if (r.status === 0) return true
-  if (/E404|404 Not Found/.test(r.stderr + r.stdout)) return false
-  throw new Error(
-    `npm view ${name} failed: ${redact(r.stderr).trim().split("\n")[0]}`,
-  )
+/** The package's versions on npm, or undefined when npm does not have it. */
+const versionsOnNpm = async (name) => {
+  const res = await fetch(new URL(name.replace("/", "%2f"), registry))
+  if (res.status === 404) return undefined
+  if (!res.ok) throw new Error(`reading ${name} from npm: HTTP ${res.status}`)
+  return (await res.json()).versions ?? {}
 }
 
 const placeholder = (name) => {
@@ -140,22 +137,34 @@ const placeholder = (name) => {
   return dir
 }
 
-const confirm = async (name) => {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    const a = await rl.question(
-      `Publish a 0.0.0 placeholder of ${name} to npm? This cannot be undone. Type its name to go on: `,
-    )
-    return a.trim() === name
-  } finally {
-    rl.close()
-  }
-}
+const confirm = async (name) =>
+  (await ask(
+    `Publish a 0.0.0 placeholder of ${name} to npm? This cannot be undone. Type its name to go on: `,
+  )) === name
 
 const args = parseArgs(process.argv.slice(2))
 if (args.error) {
   console.error(`npm-trust: ${args.error}`)
   process.exit(2)
+}
+
+const registry = npm(["config", "get", "registry"]).stdout.trim()
+const all = packages()
+
+// Only ever warns: a trust made just now is fine, and other packages must go out.
+if (args.check) {
+  for (const p of all) {
+    try {
+      const warning = releaseWarning({
+        ...p,
+        versions: await versionsOnNpm(p.name),
+      })
+      if (warning) console.log(`::warning title=npm trust::${warning}`)
+    } catch (e) {
+      console.log(`npm-trust: ${p.name} not checked (${e.message})`)
+    }
+  }
+  process.exit(0)
 }
 
 const version = npm(["--version"]).stdout.trim()
@@ -166,128 +175,95 @@ if (!npmIsNew(version)) {
   process.exit(2)
 }
 
-const names = packages()
-for (const wanted of args.firstPublish) {
-  if (!names.includes(wanted)) {
+for (const wanted of [...args.firstPublish, ...args.renew]) {
+  if (!all.some((p) => p.name === wanted)) {
     console.error(`npm-trust: ${wanted} is not a public package in packages/.`)
     process.exit(2)
   }
 }
 
-// Plan first: only reads. An unclear answer stops before anything is created.
+// Plan first: only public reads. A failed one stops before anything is written.
 const plan = []
-for (const name of names) {
-  let exists
+for (const { name } of all) {
   try {
-    exists = existsOnNpm(name)
+    const versions = await versionsOnNpm(name)
+    const action = decide({ versions, renew: args.renew.includes(name) })
+    plan.push({ name, action })
   } catch (e) {
     console.error(`npm-trust: ${e.message}`)
     process.exit(1)
   }
-  let list
-  if (exists) {
-    const r = await npmAuthed(["trust", "list", name, "--json"])
-    list =
-      r.status === 0
-        ? parseTrustList(r.stdout)
-        : {
-            ok: false,
-            reason:
-              redact(r.stderr).trim().split("\n")[0] || "trust list failed",
-          }
-  }
-  plan.push({ name, ...decide({ exists, list }) })
 }
 
-const unclear = plan.filter((p) => p.action === "unclear")
-if (unclear.length > 0) {
-  for (const p of unclear) console.error(`${p.name}: unclear (${p.note})`)
-  console.error("npm-trust: stopping before anything is written.")
-  process.exit(1)
+const planned = {
+  ok: () => "released by its trust before",
+  add: () => "will add a new trust",
+  "first-publish": (name) =>
+    args.firstPublish.includes(name)
+      ? "will publish placeholder 0.0.0, then add trust"
+      : "will skip (not on npm; use --first-publish)",
 }
-
 console.log(
-  `Plan for ${names.length} packages${args.dryRun ? " (dry run)" : ""}:`,
+  `Plan for ${all.length} packages${args.dryRun ? " (dry run)" : ""}:`,
 )
-for (const p of plan) {
-  const what =
-    p.action === "ok"
-      ? "trusted already"
-      : p.action === "add"
-        ? "will add trust"
-        : p.action === "differs"
-          ? `will skip (${p.note})`
-          : args.firstPublish.includes(p.name)
-            ? "will publish placeholder 0.0.0, then add trust"
-            : "will skip (not on npm; use --first-publish)"
-  console.log(`  ${p.name}: ${what}`)
-}
-if (args.dryRun) process.exit(0)
+for (const p of plan) console.log(`  ${p.name}: ${planned[p.action](p.name)}`)
 
-let failed = false
-let wrote = false
-const pause = async () => {
-  if (wrote) await sleep(2000)
-  wrote = true
-}
-const addTrust = async (name) => {
-  await pause()
-  const r = await npmAuthed(trustArgs(name))
-  if (r.status !== 0)
-    throw new Error(
-      redact(r.stderr || r.stdout)
-        .trim()
-        .split("\n")
-        .slice(0, 3)
-        .join(" | "),
-    )
-  const made = parseTrustCreated(r.stdout)
-  if (!made.ok)
-    console.log(
-      `${name}: npm's answer was not recognised; check npm trust list`,
-    )
+const toPublish = plan.filter(
+  (p) => p.action === "first-publish" && args.firstPublish.includes(p.name),
+)
+const toAdd = plan.filter((p) => p.action === "add")
+if (args.dryRun || toPublish.length + toAdd.length === 0) process.exit(0)
+
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error("npm-trust: npm asks for 2FA; run this in a real terminal.")
+  process.exit(3)
 }
 
-for (const p of plan) {
+const failed = []
+const fail = (name, why) => {
+  failed.push(name)
+  console.log(`${name}: failed (${why})`)
+}
+
+// All placeholders first, so that the trusts follow each other in one approval.
+for (const p of toPublish) {
+  if (!(await confirm(p.name))) {
+    console.log(`${p.name}: skipped (not confirmed)`)
+    continue
+  }
+  const dir = placeholder(p.name)
   try {
-    if (p.action === "ok") {
-      console.log(`${p.name}: trusted already`)
-    } else if (p.action === "differs") {
-      console.log(`${p.name}: skipped (${p.note})`)
-    } else if (p.action === "add") {
-      await addTrust(p.name)
-      console.log(`${p.name}: added`)
-    } else if (!args.firstPublish.includes(p.name)) {
-      console.log(
-        `${p.name}: skipped (not on npm; run with --first-publish ${p.name})`,
-      )
-    } else if (!(await confirm(p.name))) {
-      console.log(`${p.name}: skipped (not confirmed)`)
-    } else {
-      const dir = placeholder(p.name)
-      try {
-        await pause()
-        const r = await npmAuthed(
-          ["publish", "--access", "public", "--provenance=false"],
-          { cwd: dir },
-        )
-        if (r.status !== 0)
-          throw new Error(
-            redact(r.stderr || r.stdout)
-              .trim()
-              .split("\n")
-              .slice(0, 3)
-              .join(" | "),
-          )
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
-      }
-      await addTrust(p.name)
-      console.log(`${p.name}: added (after placeholder publish)`)
-    }
-  } catch (e) {
-    failed = true
-    console.log(`${p.name}: failed (${e.message})`)
+    if (
+      npmWrite(["publish", "--access", "public", "--provenance=false"], {
+        cwd: dir,
+      })
+    )
+      toAdd.push(p)
+    else fail(p.name, "placeholder not published")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 }
-process.exit(failed ? 1 : 0)
+
+if (toAdd.length > 0)
+  console.log(
+    '\nWhen npm asks for approval, tick "skip two-factor authentication for the next 5 minutes": it then covers every package below.\n',
+  )
+const refused = []
+for (const [i, p] of toAdd.entries()) {
+  if (i > 0) await sleep(2000)
+  if (npmWrite(trustArgs(p.name))) console.log(`${p.name}: added`)
+  else refused.push(p)
+}
+
+// npm may allow one trust per package: then the old one for this workflow goes.
+for (const { name } of refused) {
+  const { ids, note } = toRevoke(await listTrusts(name))
+  if (!ids) fail(name, note)
+  else if (!ids.every((id) => npmWrite(["trust", "revoke", name, "--id", id])))
+    fail(name, "the old trust could not be revoked")
+  else if (!npmWrite(trustArgs(name)))
+    fail(name, "its old trust is gone and no new one was added; run this again")
+  else console.log(`${name}: renewed`)
+}
+process.exit(failed.length > 0 ? 1 : 0)

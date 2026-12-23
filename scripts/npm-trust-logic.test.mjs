@@ -5,10 +5,12 @@ import {
   authRequest,
   npmIsNew,
   parseArgs,
-  parseTrustCreated,
   parseTrustList,
   readNpmJson,
   redact,
+  releaseWarning,
+  releasedByTrust,
+  toRevoke,
   trustArgs,
 } from "./npm-trust-logic.mjs"
 
@@ -30,29 +32,30 @@ describe("npmIsNew", () => {
 })
 
 describe("parseTrustList", () => {
-  it("reads an array, a wrapped array and an empty one", () => {
-    expect(
-      parseTrustList(JSON.stringify([{ ...good, type: "github" }])),
-    ).toEqual({
+  const entry = {
+    id: "4f1c-22",
+    type: "github",
+    file: good.file,
+    repository: good.repository,
+  }
+  const print = (...entries) =>
+    entries.map((e) => `\n${JSON.stringify(e, null, 2)}\n`).join("") + "\n"
+  it("reads what npm prints: one object per trust, nothing for none", () => {
+    expect(parseTrustList(print(entry))).toEqual({
       ok: true,
       entries: [
-        {
-          provider: "github",
-          repository: good.repository,
-          file: good.file,
-          environment: undefined,
-        },
+        { ...good, id: "4f1c-22", provider: "github", environment: undefined },
       ],
     })
-    expect(
-      parseTrustList(JSON.stringify({ trusts: [{ ...good, type: "github" }] }))
-        .ok,
-    ).toBe(true)
+    const two = parseTrustList(print(entry, { ...entry, id: "2" }))
+    expect(two.entries.map((e) => e.id)).toEqual(["4f1c-22", "2"])
+    expect(parseTrustList("")).toEqual({ ok: true, entries: [] })
+  })
+  it("reads an array too", () => {
+    expect(parseTrustList(JSON.stringify([entry])).entries).toHaveLength(1)
     expect(parseTrustList("[]")).toEqual({ ok: true, entries: [] })
-    expect(parseTrustList("{}")).toEqual({ ok: true, entries: [] })
   })
   it("refuses what it cannot read", () => {
-    expect(parseTrustList("").ok).toBe(false)
     expect(parseTrustList("No trusted publishers").ok).toBe(false)
     expect(parseTrustList('{"hello": 1}').ok).toBe(false)
     expect(parseTrustList("[1]").ok).toBe(false)
@@ -77,33 +80,64 @@ describe("matchesTrust", () => {
   })
 })
 
+const byPerson = { _npmUser: { name: "someone" } }
+const byTrust = {
+  _npmUser: { name: "GitHub Actions", trustedPublisher: { id: "github" } },
+}
+
 describe("decide", () => {
-  const list = (entries) => ({ ok: true, entries })
   it("asks for a first publish when the package is missing", () => {
-    expect(decide({ exists: false }).action).toBe("first-publish")
+    expect(decide({ versions: undefined })).toBe("first-publish")
   })
-  it("adds when there is no trust", () => {
-    expect(decide({ exists: true, list: list([]) }).action).toBe("add")
+  it("adds a trust until one has released", () => {
+    expect(decide({ versions: { "0.1.0": byPerson } })).toBe("add")
+    expect(decide({ versions: {} })).toBe("add")
   })
-  it("leaves a matching trust", () => {
-    expect(decide({ exists: true, list: list([good]) }).action).toBe("ok")
+  it("leaves a package alone once a trust has released it, unless told", () => {
+    const versions = { "0.1.0": byPerson, "0.2.0": byTrust }
+    expect(releasedByTrust(versions)).toBe(true)
+    expect(decide({ versions })).toBe("ok")
+    expect(decide({ versions, renew: true })).toBe("add")
   })
-  it("leaves a different trust and says so", () => {
+})
+
+describe("toRevoke", () => {
+  const list = (...entries) => ({ ok: true, entries })
+  it("names only the trusts for this workflow", () => {
     expect(
-      decide({ exists: true, list: list([{ ...good, file: "ci.yml" }]) })
-        .action,
-    ).toBe("differs")
-    expect(
-      decide({
-        exists: true,
-        list: list([{ provider: "gitlab", repository: "a/b", file: "c.yml" }]),
-      }).action,
-    ).toBe("differs")
+      toRevoke(
+        list({ ...good, id: "1" }, { ...good, id: "2", file: "ci.yml" }),
+      ),
+    ).toEqual({ ids: ["1"] })
   })
-  it("stops on an unclear answer", () => {
+  it("revokes nothing otherwise", () => {
+    expect(toRevoke(list({ ...good, id: "2", file: "ci.yml" })).ids).toBe(
+      undefined,
+    )
+    expect(toRevoke(list()).ids).toBeUndefined()
+    expect(toRevoke({ ok: false, reason: "not JSON" }).note).toContain(
+      "not JSON",
+    )
+  })
+})
+
+describe("releaseWarning", () => {
+  const p = { name: "@kaperkunde/x", version: "0.2.0" }
+  it("warns before a first release by trust", () => {
+    expect(releaseWarning({ ...p, versions: { "0.1.0": byPerson } })).toContain(
+      '"pnpm trust:setup"',
+    )
+    expect(releaseWarning({ ...p, versions: undefined })).toContain(
+      "--first-publish @kaperkunde/x",
+    )
+  })
+  it("is silent when the version is out or a trust has released", () => {
     expect(
-      decide({ exists: true, list: { ok: false, reason: "not JSON" } }).action,
-    ).toBe("unclear")
+      releaseWarning({ ...p, versions: { "0.2.0": byPerson } }),
+    ).toBeUndefined()
+    expect(
+      releaseWarning({ ...p, versions: { "0.1.0": byTrust } }),
+    ).toBeUndefined()
   })
 })
 
@@ -139,9 +173,15 @@ describe("parseArgs", () => {
     expect(
       parseArgs(["--dry-run", "--first-publish", "@kaperkunde/x"]),
     ).toEqual({
+      check: false,
       dryRun: true,
       firstPublish: ["@kaperkunde/x"],
+      renew: [],
     })
+    expect(parseArgs(["--check"]).check).toBe(true)
+    expect(parseArgs(["--renew", "@kaperkunde/x"]).renew).toEqual([
+      "@kaperkunde/x",
+    ])
     expect(parseArgs(["--first-publish"]).error).toBeTruthy()
     expect(parseArgs(["--nope"]).error).toBeTruthy()
   })
@@ -177,6 +217,7 @@ describe("authRequest", () => {
   it("finds the address in the EOTP answer, with or without a notice", () => {
     expect(authRequest(eotp)).toEqual({
       authUrl: "https://www.npmjs.com/auth/cli/abc",
+      doneUrl: "https://registry.npmjs.org/-/v1/done?authId=abc",
     })
     expect(authRequest(`npm notice hi\n${eotp}\n`)?.authUrl).toContain("abc")
     expect(authRequest("", eotp)?.authUrl).toContain("abc")
@@ -191,32 +232,5 @@ describe("authRequest", () => {
       ok: false,
       reason: "needs a one-time password",
     })
-  })
-})
-
-describe("parseTrustCreated", () => {
-  const out =
-    "Trust configuration created successfully for @kaperkunde/ai with the following settings: type: github, id: 4f1c-22, file: release.yml, repository: kaperkunde/common-public, permissions: publish, stage publish"
-  it("reads the success text", () => {
-    expect(parseTrustCreated(out)).toEqual({
-      ok: true,
-      name: "@kaperkunde/ai",
-      type: "github",
-      id: "4f1c-22",
-      file: "release.yml",
-      repository: "kaperkunde/common-public",
-    })
-  })
-  it("reads it across lines and past a notice", () => {
-    const multi = `npm notice x\n${out.replace(/, /g, "\n")}`
-    expect(parseTrustCreated(multi)).toMatchObject({
-      ok: true,
-      file: "release.yml",
-      repository: "kaperkunde/common-public",
-    })
-  })
-  it("refuses anything else", () => {
-    expect(parseTrustCreated("").ok).toBe(false)
-    expect(parseTrustCreated("EOTP").ok).toBe(false)
   })
 })
