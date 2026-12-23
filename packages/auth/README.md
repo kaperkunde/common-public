@@ -13,8 +13,13 @@ Clients that identify with a metadata document (Claude) are looked up in two
 budgets per process. Clients not stored yet share Better Auth's (120 fetches a
 minute, 16 at a time). A client already stored is re-checked on its own
 origin's (30 a minute, 4 at a time), so a flood of made-up client ids can not
-keep it from reconnecting. During such a flood a client that has never
-connected to the app before can still be refused.
+keep it from reconnecting. DNS lookups are shared by the whole process, so when
+those leave no capacity for the re-check, a stored client is used as it is
+until an hour after its last check. The cost is that a changed or withdrawn
+document can stay in use for up to that hour during a flood; one already found
+gone or invalid does not come back. A flood of hanging lookups that lasts
+longer, or a client that has never connected to the app before, can still mean
+a refusal.
 
 The app keeps what is its own: the database adapter, its hooks, the scope
 names and their descriptions, and the lookups (`oauthConsent`,

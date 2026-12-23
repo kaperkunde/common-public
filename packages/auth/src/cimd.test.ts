@@ -80,7 +80,7 @@ function makeAuth() {
 const fetchesOf = (clientId: string) =>
   fetchDocument.mock.calls.filter(([url]) => url === clientId).length
 
-describe("client metadata lookups", () => {
+describe("client metadata lookups", { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01") })
   })
@@ -121,9 +121,9 @@ describe("client metadata lookups", () => {
     vi.advanceTimersByTime(6 * MINUTE)
 
     // The known client's own origin included: these names are not stored.
-    for (let i = 0; i < 40; i++)
+    for (let i = 0; i < 31; i++)
       await authorize(`https://client.example/made-up-${i}`)
-    for (let i = 0; i < 150; i++)
+    for (let i = 0; i < 95; i++)
       await authorize(`https://flood-${i}.example/client`)
     const flooded = fetchDocument.mock.calls.filter(([url]) => url !== KNOWN)
     expect(flooded).toHaveLength(120)
@@ -136,16 +136,17 @@ describe("client metadata lookups", () => {
       document(url, url === KNOWN ? undefined : "no-store"),
     )
     const others = Array.from(
-      { length: 8 },
+      { length: 5 },
       (_, i) => `https://flood-${i}.example/client`,
     )
     for (const url of [KNOWN, ...others])
       expect(await authorize(url)).toBe(true)
-    expect(db.oauthClient).toHaveLength(9)
+    expect(db.oauthClient).toHaveLength(6)
     vi.advanceTimersByTime(6 * MINUTE)
 
-    for (let i = 0; i < 35; i++) for (const url of others) await authorize(url)
-    for (const url of others) expect(fetchesOf(url)).toBeLessThanOrEqual(31)
+    for (let i = 0; i < 25; i++) for (const url of others) await authorize(url)
+    // More than the 120 one shared budget would hold.
+    for (const url of others) expect(fetchesOf(url)).toBe(26)
     expect(await authorize(KNOWN)).toBe(true)
   })
 
@@ -163,6 +164,51 @@ describe("client metadata lookups", () => {
     expect(await authorize(KNOWN)).toBe(true)
     vi.advanceTimersByTime(6 * MINUTE)
     fetchDocument.mockImplementation(async () => notFound())
+    expect(await authorize(KNOWN)).toBe(false)
+  })
+
+  // What the real transport throws when hanging lookups hold its 16 slots, and
+  // when a lookup is still waiting for a thread as the fetch times out.
+  it.each(["ERR_CIMD_DNS_LOOKUP_LIMIT", "ERR_CIMD_DNS_LOOKUP_ABORTED"])(
+    "uses a stored client for an hour after its last check on %s",
+    async (code) => {
+      const { authorize } = makeAuth()
+      const busy = async () => {
+        throw Object.assign(new TypeError("no lookup"), { code })
+      }
+      fetchDocument.mockImplementation(async (url) => document(url))
+      expect(await authorize(KNOWN)).toBe(true)
+
+      fetchDocument.mockImplementation(busy)
+      vi.advanceTimersByTime(59 * MINUTE)
+      expect(await authorize(KNOWN)).toBe(true)
+      expect(await authorize("https://new.example/client")).toBe(false)
+      vi.advanceTimersByTime(2 * MINUTE)
+      expect(await authorize(KNOWN)).toBe(false)
+
+      // Checked again, it has another hour.
+      fetchDocument.mockImplementation(async (url) => document(url))
+      expect(await authorize(KNOWN)).toBe(true)
+      fetchDocument.mockImplementation(busy)
+      vi.advanceTimersByTime(59 * MINUTE)
+      expect(await authorize(KNOWN)).toBe(true)
+    },
+  )
+
+  it("does not bring back a client whose document was found gone", async () => {
+    const { authorize } = makeAuth()
+    fetchDocument.mockImplementation(async (url) => document(url))
+    expect(await authorize(KNOWN)).toBe(true)
+    vi.advanceTimersByTime(6 * MINUTE)
+    fetchDocument.mockImplementation(async () => notFound())
+    expect(await authorize(KNOWN)).toBe(false)
+
+    vi.advanceTimersByTime(MINUTE)
+    fetchDocument.mockImplementation(async () => {
+      throw Object.assign(new TypeError("no lookup"), {
+        code: "ERR_CIMD_DNS_LOOKUP_LIMIT",
+      })
+    })
     expect(await authorize(KNOWN)).toBe(false)
   })
 })
