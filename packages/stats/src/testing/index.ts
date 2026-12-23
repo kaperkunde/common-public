@@ -109,6 +109,11 @@ export async function startStatsSink(
         if (method === "PUT") {
           try {
             const body = JSON.parse(await readBody(req)) as StatsConfigRequest
+            // The center refuses the whole declaration for one filter
+            // without its value, so an app's test must see that here too.
+            const filters = (body.funnels ?? []).flatMap((f) => f.filters ?? [])
+            if (filters.some((f) => typeof f.equals !== "string" || !f.equals))
+              return reply(res, 400, { error: { code: "invalid_request" } })
             config = {
               funnels: body.funnels ?? [],
               pages: body.pages ?? { home: [], lead: [], ignore: [] },

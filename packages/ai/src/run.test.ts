@@ -501,6 +501,202 @@ describe("runModel metering of failed attempts", () => {
     expect(rows[1]!.requests[0]).toMatchObject(billed)
   })
 
+  it("reports a request that was answered when its tool was still running at the timeout, plain and streamed", async () => {
+    const stuck = tool({
+      description: "look up",
+      inputSchema: z.object({ q: z.string() }),
+      execute: ({ q }, { abortSignal }) =>
+        new Promise<string>((resolve, reject) => {
+          abortSignal?.addEventListener("abort", () =>
+            reject(abortSignal.reason),
+          )
+          setTimeout(() => resolve(q), 5_000).unref()
+        }),
+    })
+    for (const onStream of [undefined, () => undefined]) {
+      const { rows, outcome } = await loop(
+        {},
+        { tools: { lookup: stuck }, timeoutMs: 400, onStream },
+      )
+      expect(outcome).toBeInstanceOf(Error)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.requests).toHaveLength(1)
+      expect(rows[0]!.requests[0]).toMatchObject(billed)
+      expect(rows[0]).toMatchObject({ failed: true, failureKind: "timeout" })
+    }
+  })
+
+  describe("with Anthropic's streamed answer", () => {
+    const sse = (event: { type: string } & Record<string, unknown>) =>
+      new TextEncoder().encode(
+        `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+      )
+    const start = (id: string) =>
+      sse({
+        type: "message_start",
+        message: {
+          id,
+          type: "message",
+          role: "assistant",
+          model: "claude-test",
+          content: [],
+          stop_reason: null,
+          usage: {
+            input_tokens: 1_000,
+            cache_read_input_tokens: 40_000,
+            cache_creation_input_tokens: 9_000,
+            cache_creation: { ephemeral_1h_input_tokens: 6_000 },
+            output_tokens: 3,
+            service_tier: "standard",
+          },
+        },
+      })
+    const words = [
+      sse({
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      }),
+      sse({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "Hel" },
+      }),
+    ]
+    const toolCall = [
+      sse({
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "tool_use",
+          id: "t1",
+          name: "lookup",
+          input: {},
+        },
+      }),
+      sse({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: '{"q":"x"}' },
+      }),
+      sse({ type: "content_block_stop", index: 0 }),
+      sse({
+        type: "message_delta",
+        delta: { stop_reason: "tool_use", stop_sequence: null },
+        usage: { output_tokens: 250 },
+      }),
+      sse({ type: "message_stop" }),
+    ]
+    type Ending = "cut" | "hang" | "overloaded" | "closed"
+    let servers = 0
+
+    /** The first request calls the tool; the second starts answering and ends as told. */
+    const run = async (
+      ending: Ending,
+      extra: Partial<ModelRun<{ lookup: typeof lookup }, Ctx>> = {},
+    ) => {
+      let asked = 0
+      const answer: typeof fetch = async (_url, init) => {
+        asked += 1
+        const first = asked === 1
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const parts = first
+              ? [start("msg_1"), ...toolCall]
+              : [start("msg_2"), ...words]
+            for (const part of parts) controller.enqueue(part)
+            if (first) return controller.close()
+            init?.signal?.addEventListener("abort", () =>
+              controller.error(init.signal?.reason),
+            )
+            // Erroring drops what is still queued, so let it be read first.
+            await new Promise((resolve) => setTimeout(resolve, 50))
+            if (ending === "closed") controller.close()
+            if (ending === "cut") controller.error(new TypeError("terminated"))
+            if (ending === "overloaded") {
+              controller.enqueue(
+                sse({
+                  type: "error",
+                  error: { type: "overloaded_error", message: "Overloaded" },
+                }),
+              )
+              controller.close()
+            }
+          },
+        })
+        return new Response(body, {
+          headers: { "content-type": "text/event-stream" },
+        })
+      }
+      servers += 1
+      return loop(
+        {},
+        { onStream: () => undefined, ...extra },
+        {
+          backend: {
+            ...backend(),
+            provider: "anthropic",
+            // Providers are kept by address, and each carries its own fetch.
+            baseURL: `http://anthropic-${servers}.test/v1`,
+            fetch: answer,
+          },
+        },
+      )
+    }
+
+    const inFlight = {
+      inputTokens: 50_000,
+      cachedTokens: 40_000,
+      cacheWriteTokens: 9_000,
+      cacheWrite1hTokens: 6_000,
+      outputTokens: 3,
+      serviceTier: "standard",
+    }
+
+    it.each<[Ending, string]>([
+      ["cut", "error"],
+      ["overloaded", "error"],
+      ["hang", "timeout"],
+    ])(
+      "reports what the request in flight had said it used (%s)",
+      async (ending, failureKind) => {
+        const { rows, outcome } = await run(ending, { timeoutMs: 400 })
+        expect(outcome).toBeInstanceOf(Error)
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.requests).toHaveLength(2)
+        expect(rows[0]!.requests[0]).toMatchObject({
+          inputTokens: 50_000,
+          outputTokens: 250,
+        })
+        expect(rows[0]!.requests[1]).toMatchObject(inFlight)
+        expect(rows[0]!.call.cacheWrite1hTokens).toBe(12_000)
+        expect(rows[0]).toMatchObject({ failed: true, failureKind })
+      },
+    )
+
+    it("reports it when the stream closes early without an error, which passes for an answer", async () => {
+      const { rows, outcome } = await run("closed")
+      expect(outcome).toBeUndefined()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.requests).toHaveLength(2)
+      expect(rows[0]!.requests[0]).toMatchObject({
+        inputTokens: 50_000,
+        outputTokens: 250,
+      })
+      expect(rows[0]!.requests[1]).toMatchObject(inFlight)
+      expect(rows[0]!.failed).toBeUndefined()
+    })
+
+    it("reports it when the caller aborts", async () => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), 300)
+      const { rows } = await run("hang", { abortSignal: controller.signal })
+      expect(rows[0]!.requests).toHaveLength(2)
+      expect(rows[0]!.requests[1]).toMatchObject(inFlight)
+      expect(rows[0]).toMatchObject({ failed: true, failureKind: "abort" })
+    })
+  })
+
   it("leaves the success path as it was", async () => {
     const { rows, outcome } = await loop(
       {

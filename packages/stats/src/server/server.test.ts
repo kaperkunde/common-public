@@ -457,6 +457,78 @@ describe("batching and retry", () => {
     expect(sink.config()?.pages.lead).toEqual(["/features"])
   })
 
+  it("declares a filter as the one value the center keeps", async () => {
+    const { stats, sink } = await setup({
+      funnels: [
+        {
+          ...signup,
+          breakdowns: ["user_type"],
+          filters: [
+            { key: "new", label: "New", attr: "user_type", include: ["new"] },
+          ],
+        },
+      ],
+    })
+    expect(await stats.syncConfig()).toEqual({ ok: true })
+    expect(sink.config()?.funnels).toEqual([
+      {
+        ...signup,
+        breakdowns: ["user_type"],
+        filters: [
+          { key: "new", label: "New", attr: "user_type", equals: "new" },
+        ],
+      },
+    ])
+  })
+
+  it("still declares a funnel whose filter the center cannot take, and says so", async () => {
+    const onError = vi.fn()
+    const filter = { label: "New", attr: "user_type" }
+    const { stats, sink } = await setup({
+      onError,
+      funnels: [
+        {
+          ...signup,
+          filters: [
+            { ...filter, key: "not_existing", exclude: ["existing"] },
+            { ...filter, key: "either", include: ["new", "invited"] },
+            { ...filter, key: "new", include: ["new"] },
+          ],
+        },
+      ],
+      pages: { home: ["/"], lead: [], ignore: [] },
+    })
+    expect(await stats.syncConfig()).toEqual({ ok: true })
+    expect(sink.config()?.funnels[0]?.filters?.map((f) => f.key)).toEqual([
+      "new",
+    ])
+    expect(sink.config()?.pages.home).toEqual(["/"])
+    expect(onError.mock.calls.map(([e]) => (e as Error).message)).toEqual([
+      expect.stringContaining('"not_existing" of funnel "signup"'),
+      expect.stringContaining('"either" of funnel "signup"'),
+    ])
+  })
+
+  it("has a sink that refuses a filter the center would refuse", async () => {
+    const { sink } = await setup()
+    const res = await fetch(`${sink.url}/api/v1/stats/config`, {
+      method: "PUT",
+      headers: { authorization: "Bearer sk_test" },
+      body: JSON.stringify({
+        funnels: [
+          {
+            ...signup,
+            filters: [
+              { key: "new", label: "New", attr: "a", exclude: ["existing"] },
+            ],
+          },
+        ],
+      }),
+    })
+    expect(res.status).toBe(400)
+    expect(sink.config()).toBeNull()
+  })
+
   it("is refused by a sink with another key", async () => {
     const { stats } = await setup({ appKey: "wrong" })
     expect(await stats.syncConfig()).toMatchObject({ ok: false, status: 401 })
