@@ -1,4 +1,5 @@
-import { ApolloProvider, InMemoryCache } from "@apollo/client"
+import { InMemoryCache } from "@apollo/client"
+import { ApolloProvider } from "@apollo/client/react"
 import {
   createContext,
   useCallback,
