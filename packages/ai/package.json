@@ -46,7 +46,7 @@
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.109",
     "@kaperkunde/next-kit": ">=0.2.0",
-    "@kaperkunde/security": ">=0.5.0",
+    "@kaperkunde/security": ">=0.6.0",
     "ai": "^7.1.15"
   },
   "peerDependenciesMeta": {

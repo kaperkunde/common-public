@@ -51,7 +51,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7",
     "@kaperkunde/auth": ">=0.3.1",
-    "@kaperkunde/security": ">=0.5.0",
+    "@kaperkunde/security": ">=0.6.0",
     "jose": "^6.3.1"
   },
   "peerDependenciesMeta": {
