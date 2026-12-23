@@ -1,5 +1,32 @@
 # @kaperkunde/stats
 
+## 0.2.0
+
+### Minor Changes
+
+- 268c66c: Per-address limits count an IPv6 client by its /64 network, as `@kaperkunde/security` does, so a client can no longer get around them by changing address within the /64 it holds. In `pcpgg-protocol` this is the relay's limit of 20 connection attempts a minute; in `stats` it is `visitorKey`, which the beacon handlers limit by, also with an app's own `clientIp`. An IPv4-mapped address counts as its IPv4 address. Both packages now depend on `@kaperkunde/security`.
+
+  `stats` also makes the recorded visitor id from the /64, so an IPv6 visitor whose address changes during the day counts once. Visitor counts can drop a little: people who share a /64 count as one visitor, as people behind one IPv4 address already do.
+
+  **Migration:** nothing to do. On the day of the upgrade an IPv6 visitor may count twice, once under the old id and once under the new. IPv4 visitor ids stay the same.
+
+### Patch Changes
+
+- fb1f25e: `syncConfig` declares a funnel's filters in the form the Token Center takes
+  (`equals`, one value to keep). They were sent as the app wrote them, and the
+  center refused the whole declaration for it, so an app with any filter had no
+  funnel and no pages on the dashboard.
+
+  A filter with `include` and one value is sent as it is meant. One with
+  `exclude`, or with several values, has no form at the center: it is left out,
+  reported to `onError`, and the funnel is declared without it. To get such a
+  filter back, name the value to keep: `include: ["new"]` in place of
+  `exclude: ["existing"]`.
+
+  `StatsConfigRequest` and `StatsConfigView` carry the new wire types
+  `StatsFunnelDefinition` and `StatsFunnelFilter`, and the test sink answers 400
+  to a filter the center would refuse.
+
 ## 0.1.2
 
 ### Patch Changes
