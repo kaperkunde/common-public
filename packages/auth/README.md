@@ -9,6 +9,13 @@ connector, plus the rules and words the sign-in forms share.
 | `@kaperkunde/auth/forms`  | The form helpers alone, safe in a client component: `validatePassword`, `withResetPasswordEmail`, `authErrorMessage`, `oauthRedirectFrom`, `RESET_PASSWORD_EMAIL_PARAM`, `UNEXPECTED_ERROR`                                                                                                                                                                                                                                                                                     |
 | `@kaperkunde/auth`        | `mcpUrls` (issuer, resource, JWKS over loopback, resource metadata); `parseScopeList`, `effectiveScopes` (token ∩ live consent, null once disconnected); `bearerChallenge`, `mcpAuthError`, `withCors`, `bearerTokenFrom`, `calledToolNames`; `hashOpaqueToken` + `opaqueTokenClaims` (refuses revoked, expired, DPoP-bound, disabled-client, expired-session and other-resource tokens); `validatePassword`, `withResetPasswordEmail`, `authErrorMessage`, `oauthRedirectFrom` |
 
+Clients that identify with a metadata document (Claude) are looked up in two
+budgets per process. Clients not stored yet share Better Auth's (120 fetches a
+minute, 16 at a time). A client already stored is re-checked on its own
+origin's (30 a minute, 4 at a time), so a flood of made-up client ids can not
+keep it from reconnecting. During such a flood a client that has never
+connected to the app before can still be refused.
+
 The app keeps what is its own: the database adapter, its hooks, the scope
 names and their descriptions, and the lookups (`oauthConsent`,
 `oauthAccessToken`) through its own client, whose rows these functions judge.
