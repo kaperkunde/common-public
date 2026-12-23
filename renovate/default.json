@@ -29,6 +29,31 @@
       "description": "Majors (ours and third-party) each get a pull request of their own once the release is a day old, and merge themselves once the checks pass, like everything else. A major whose checks fail stays open for a person.",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": false
+    },
+    {
+      "description": "Majors of a database image never merge themselves, and get a pull request only once a person ticks them on the dependency dashboard. The checks start with an empty database, so they pass, but the live one does not start on the new version until its data has been moved. Must stay after the rule for majors, which it overrides.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "**/postgres",
+        "**/postgresql",
+        "**/pgvector",
+        "**/postgis",
+        "**/timescaledb",
+        "**/timescaledb-ha",
+        "**/mysql",
+        "**/mysql-server",
+        "**/mariadb",
+        "**/percona",
+        "**/percona-server",
+        "**/mongo",
+        "**/mongodb",
+        "**/mongodb-community-server",
+        "**/elasticsearch",
+        "**/opensearch"
+      ],
+      "automerge": false,
+      "dependencyDashboardApproval": true
     }
   ],
   "lockFileMaintenance": {
