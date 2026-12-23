@@ -1,3 +1,11 @@
+import {
+  CombinedGraphQLErrors,
+  ServerError,
+  ServerParseError,
+} from "@apollo/client/errors"
+
+import { isConnectionLost } from "./lost"
+
 /**
  * A write a press made locally first (a control that shows the press at once) that has yet to reach the server:
  * tried, and tried again with backoff while it fails on the way (a dead zone, a deploy), until it
@@ -104,7 +112,7 @@ export const createPendingWrite = <T>(options: PendingWriteOptions<T>) => {
   }
 }
 
-/** A failure on the way rather than the server's answer: Apollo's network error, a fetch's. */
+/** A failure on the way rather than the server's answer: Apollo's server error, a fetch's, the socket's. */
 export const passingFailure = (error: unknown): boolean => {
   if (!error || typeof error !== "object") return true
   const e = error as {
@@ -113,16 +121,23 @@ export const passingFailure = (error: unknown): boolean => {
     name?: unknown
     message?: unknown
   }
-  if (Array.isArray(e.graphQLErrors) && e.graphQLErrors.length > 0) {
+  // Apollo 4 rejects with the error itself; the older `ApolloError` shape is still read.
+  const answers = CombinedGraphQLErrors.is(error)
+    ? error.errors
+    : e.graphQLErrors
+  if (Array.isArray(answers) && answers.length > 0) {
     // Hasura's own words for a server that could not be reached behind it.
-    const text = JSON.stringify(e.graphQLErrors)
+    const text = JSON.stringify(answers)
     return /postgres|connection|timeout|unavailable/i.test(text)
   }
-  if (e.networkError) {
-    const status = (e.networkError as { statusCode?: unknown }).statusCode
+  const network =
+    ServerError.is(error) || ServerParseError.is(error) ? error : e.networkError
+  if (network) {
+    const status = (network as { statusCode?: unknown }).statusCode
     return typeof status !== "number" || status >= 500 || status === 0
   }
   return (
+    isConnectionLost(error) ||
     e.name === "TypeError" ||
     e.name === "TimeoutError" ||
     e.name === "AbortError" ||
