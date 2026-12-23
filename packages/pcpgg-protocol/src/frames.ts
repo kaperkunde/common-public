@@ -65,7 +65,7 @@ export function encodeFrame(
   type: FrameType,
   id: number,
   payload: Uint8Array = new Uint8Array(0),
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   if (!Number.isInteger(id) || id <= 0 || id > 0xffffffff) {
     throw new RangeError(`Invalid stream id ${id}`)
   }
