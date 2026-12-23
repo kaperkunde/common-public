@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/kaido",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "File issues in Kaido from an app: the client, report builders that take personal data out, a route handler and form, tools for MCP servers and AI agents, and a stand-in for tests.",
   "license": "MIT",
   "type": "module",

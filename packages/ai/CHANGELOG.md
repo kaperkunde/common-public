@@ -1,5 +1,11 @@
 # @kaperkunde/ai
 
+## 0.2.2
+
+### Patch Changes
+
+- 18c1532: Drop two initial values that were always overwritten, in the fake LLM server and in `createServerWatch`, as ESLint 10 asks. No change in behaviour.
+
 ## 0.2.1
 
 ### Patch Changes
