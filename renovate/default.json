@@ -54,6 +54,12 @@
       ],
       "automerge": false,
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Prisma stays below 8: that version has no `prisma generate` and no `prisma migrate deploy`, which the apps use, and Better Auth's Prisma adapter takes 5 to 7 only. Look again once Prisma 8 supports MySQL and MariaDB as stable and the adapter accepts it.",
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["prisma", "@prisma/**"],
+      "allowedVersions": "<8"
     }
   ],
   "lockFileMaintenance": {
