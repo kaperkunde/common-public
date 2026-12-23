@@ -1,0 +1,94 @@
+{
+  "name": "@kaperkunde/kaido",
+  "version": "0.0.0",
+  "description": "File issues in Kaido from an app: the client, report builders that take personal data out, a route handler and form, tools for MCP servers and AI agents, and a stand-in for tests.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kaperkunde/common-public.git",
+    "directory": "packages/kaido"
+  },
+  "engines": {
+    "node": ">=22.24.0"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./route": {
+      "types": "./dist/route.d.mts",
+      "import": "./dist/route.mjs",
+      "default": "./dist/route.mjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.mts",
+      "import": "./dist/react.mjs",
+      "default": "./dist/react.mjs"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.mts",
+      "import": "./dist/mcp.mjs",
+      "default": "./dist/mcp.mjs"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.mts",
+      "import": "./dist/ai.mjs",
+      "default": "./dist/ai.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "import": "./dist/testing.mjs",
+      "default": "./dist/testing.mjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@kaperkunde/next-kit": "workspace:^",
+    "@kaperkunde/security": "workspace:^"
+  },
+  "peerDependencies": {
+    "@kaperkunde/mcp": ">=0.4.0",
+    "ai": "^7.1.15",
+    "react": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@kaperkunde/mcp": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@kaperkunde/mcp": "workspace:*",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "ai": "7.1.15",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

@@ -7,6 +7,7 @@ import {
   getUserConnection,
   toWebSocketUrl,
 } from "./connection"
+import { passingFailure } from "./pending-write"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -70,6 +71,56 @@ describe("createUserClient", () => {
     expect(lost).toHaveBeenCalledOnce()
     stop()
     connection.dispose()
+  })
+})
+
+describe("passingFailure on what the client rejects with", () => {
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    })
+  const refusal = (message: string) => () => json({ errors: [{ message }] })
+
+  it.each<[string, () => Response, boolean]>([
+    ["a 502", () => new Response("<html>", { status: 502 }), true],
+    ["a 401", () => json({}, 401), false],
+    ["a page in place of JSON", () => new Response("<html>"), false],
+    ["a refusal", refusal("permission denied"), false],
+    ["a refusal that names a network", refusal("no such network"), false],
+    ["Hasura without its database", refusal("postgres connection"), true],
+    [
+      "a request that never arrived",
+      () => {
+        throw new TypeError("Load failed")
+      },
+      true,
+    ],
+  ])("reads %s", async (_, answer, passing) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer()),
+    )
+    const connection = createUserClient({
+      endpoint: "http://h/v1/graphql",
+      role: "user",
+      getToken: () => "t",
+    })
+    const error: unknown = await connection.client
+      .mutate({ mutation: gql("mutation W { ok }") })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      )
+    connection.dispose()
+    expect(error).toBeInstanceOf(Error)
+    expect(passingFailure(error)).toBe(passing)
+  })
+
+  it("reads the socket's own close", () => {
+    expect(passingFailure(new Error("Socket closed with event 1006 "))).toBe(
+      true,
+    )
   })
 })
 

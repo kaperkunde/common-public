@@ -19,7 +19,7 @@ import { parseSni } from "./relay/sni.ts"
 async function captureClientHello(servername?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const server = net.createServer((socket) => {
-      socket.once("data", (chunk) => {
+      socket.once("data", (chunk: Buffer) => {
         resolve(chunk)
         socket.destroy()
         server.close()
