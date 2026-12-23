@@ -1,5 +1,5 @@
-// The pure half of npm-trust.mjs: reading `npm trust list --json` and deciding
-// what to do for one package. No process, no network, no files.
+// The pure half of npm-trust.mjs: reading npm's answers and deciding what to do
+// for one package. No process, no network, no files.
 
 export const REPO = "kaperkunde/common-public"
 export const WORKFLOW = "release.yml"
@@ -17,18 +17,6 @@ export const npmIsNew = (version, min = MIN_NPM) => {
   }
   return true
 }
-
-const LIST_KEYS = [
-  "trust",
-  "trusts",
-  "trustedPublishers",
-  "publishers",
-  "configs",
-  "configurations",
-  "data",
-  "items",
-  "results",
-]
 
 /**
  * Reads the JSON in what npm printed on stdout. npm may put "npm notice ..."
@@ -60,7 +48,7 @@ export const readNpmJson = (stdout) => {
 /**
  * Does npm's answer say it needs a one-time password (web 2FA)? Non-interactive
  * npm answers {"error":{"code":"EOTP","authUrl":...}} instead of waiting.
- * Returns { authUrl?: string } or undefined. Reads stdout and then stderr.
+ * Returns { authUrl?: string, doneUrl?: string } or undefined. Reads stdout and then stderr.
  */
 export const authRequest = (stdout, stderr = "") => {
   for (const text of [stdout, stderr]) {
@@ -69,36 +57,12 @@ export const authRequest = (stdout, stderr = "") => {
     const err = isObject(r.data.error) ? r.data.error : r.data
     if (err.code === "EOTP") {
       return {
-        authUrl:
-          typeof err.authUrl === "string" && err.authUrl !== ""
-            ? err.authUrl
-            : undefined,
+        authUrl: first(err, ["authUrl"]),
+        doneUrl: first(err, ["doneUrl"]),
       }
     }
   }
   return undefined
-}
-
-/**
- * Reads the success text of `npm trust github`: "Trust configuration created
- * successfully for <pkg> with the following settings: type: github, id: ...,
- * file: release.yml, repository: owner/name, permissions: publish, ...".
- * Returns { ok: true, name, type, id, file, repository } or { ok: false }.
- */
-export const parseTrustCreated = (stdout) => {
-  const text = String(stdout ?? "")
-  const head = /Trust configuration created successfully for (\S+)/.exec(text)
-  if (!head) return { ok: false }
-  const field = (key) =>
-    new RegExp(`(?:^|[\\s,])${key}:\\s*([^\\s,]+)`, "m").exec(text)?.[1]
-  return {
-    ok: true,
-    name: head[1],
-    type: field("type"),
-    id: field("id"),
-    file: field("file"),
-    repository: field("repository"),
-  }
 }
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -108,7 +72,7 @@ const first = (o, keys) => {
   return undefined
 }
 
-/** Reads one entry of the list into { provider, repository, file, environment }. */
+/** Reads one entry of the list into { id, provider, repository, file, environment }. */
 export const normalizeEntry = (raw) => {
   if (!isObject(raw)) return undefined
   const provider = first(raw, ["type", "provider", "kind"])
@@ -123,6 +87,7 @@ export const normalizeEntry = (raw) => {
   const environment = first(raw, ["environment", "env"])
   if (!provider && !repository && !file) return undefined
   return {
+    id: first(raw, ["id"]),
     provider: provider?.toLowerCase(),
     repository,
     file,
@@ -131,31 +96,30 @@ export const normalizeEntry = (raw) => {
 }
 
 /**
- * Reads the stdout of `npm trust list <pkg> --json`.
- * Returns { ok: true, entries } or { ok: false, reason }. An answer that is not
- * clearly a list (or an empty answer) is never guessed at.
+ * Reads the stdout of a `npm trust list <pkg> --json` that exited 0: nothing at
+ * all when the package has no trust, else one JSON object per trust, one after
+ * the other. Returns { ok: true, entries } or { ok: false, reason }; anything
+ * else is never guessed at.
  */
 export const parseTrustList = (stdout) => {
-  const read = readNpmJson(stdout)
-  if (!read.ok) return read
-  const data = read.data
   if (authRequest(stdout))
     return { ok: false, reason: "needs a one-time password" }
+  const text = String(stdout ?? "")
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*npm (notice|warn|info|http)\b/i.test(l))
+    .join("\n")
+    .trim()
+  if (text === "") return { ok: true, entries: [] }
   let list
-  if (Array.isArray(data)) list = data
-  else if (isObject(data)) {
-    const key = LIST_KEYS.find((k) => Array.isArray(data[k]))
-    if (key) list = data[key]
-    else if (normalizeEntry(data)) list = [data]
-    else if (Object.keys(data).length === 0) list = []
+  try {
+    // npm indents, so only a whole object ends and starts at column 0.
+    list = JSON.parse(`[${text.replace(/^\}\s*^\{/gm, "},{")}]`).flat()
+  } catch {
+    return { ok: false, reason: "not JSON" }
   }
-  if (!list) return { ok: false, reason: "unrecognised JSON shape" }
-  const entries = []
-  for (const raw of list) {
-    const entry = normalizeEntry(raw)
-    if (!entry) return { ok: false, reason: "unrecognised entry" }
-    entries.push(entry)
-  }
+  const entries = list.map(normalizeEntry)
+  if (entries.includes(undefined))
+    return { ok: false, reason: "unrecognised entry" }
   return { ok: true, entries }
 }
 
@@ -169,31 +133,54 @@ export const matchesTrust = (entry, repo = REPO, file = WORKFLOW) =>
   !entry.environment
 
 /**
- * What to do for one package.
- * state: { exists: boolean, list?: parseTrustList result }
- * Returns { action: "ok" | "add" | "first-publish" | "differs" | "unclear", note? }.
- * "first-publish" means the package is not on npm: publish a placeholder, then add.
+ * Has a trusted publisher ever released this package? `versions` is that field
+ * of the registry's public document. npm drops a trust that has not published
+ * within 2 days of being made, but keeps listing it; one release makes it last.
+ * So this, and not the list, says whether a trust works.
  */
-export const decide = ({ exists, list }) => {
-  if (!exists) return { action: "first-publish" }
-  if (!list || !list.ok) {
-    return { action: "unclear", note: list?.reason ?? "no answer" }
+export const releasedByTrust = (versions) =>
+  Object.values(versions ?? {}).some((v) =>
+    Boolean(v?._npmUser?.trustedPublisher),
+  )
+
+/**
+ * What to do for one package; `versions` is undefined when npm does not have it.
+ * Returns "first-publish" (a placeholder, then a trust), "ok" or "add".
+ */
+export const decide = ({ versions, renew = false }) => {
+  if (!versions) return "first-publish"
+  return releasedByTrust(versions) && !renew ? "ok" : "add"
+}
+
+/**
+ * npm would not add a trust. Given the parsed list, which old ones are in the
+ * way? Only trusts for this same workflow are ever revoked.
+ * Returns { ids } or { note } when there is nothing to revoke.
+ */
+export const toRevoke = (list) => {
+  if (!list.ok) return { note: `npm trust list: ${list.reason}` }
+  const ids = list.entries
+    .filter((e) => e.id && matchesTrust(e))
+    .map((e) => e.id)
+  if (ids.length > 0) return { ids }
+  return {
+    note:
+      list.entries.length > 0
+        ? "a different trust exists; left alone"
+        : "npm refused the trust",
   }
-  const githubs = list.entries.filter((e) => e.provider === "github")
-  if (list.entries.some((e) => matchesTrust(e))) return { action: "ok" }
-  if (githubs.length > 0) {
-    return {
-      action: "differs",
-      note: "a different GitHub trust exists; left alone",
-    }
-  }
-  if (list.entries.length > 0) {
-    return {
-      action: "differs",
-      note: "a trust of another kind exists; left alone",
-    }
-  }
-  return { action: "add" }
+}
+
+/**
+ * The warning for a package whose next release may have no working trust, or
+ * undefined. A trust made in the last 2 days works but cannot be told apart.
+ */
+export const releaseWarning = ({ name, version, versions }) => {
+  if (versions?.[version] || releasedByTrust(versions)) return undefined
+  const setup = versions
+    ? "pnpm trust:setup"
+    : `pnpm trust:setup --first-publish ${name}`
+  return `${name}@${version} would be this package's first release by trusted publishing. If it fails with E404, its trust is missing or expired: run "${setup}", then re-run this job.`
 }
 
 /** The argument list for adding the trust, never including the environment. */
@@ -216,17 +203,19 @@ export const redact = (text) =>
     .replace(/(_authToken\s*=\s*)\S+/g, "$1[redacted]")
     .replace(/(Bearer\s+)\S+/gi, "$1[redacted]")
 
-/** Reads the command line: { dryRun, firstPublish: string[], error? }. */
+/** Reads the command line: { check, dryRun, firstPublish, renew, error? }. */
 export const parseArgs = (argv) => {
-  const out = { dryRun: false, firstPublish: [] }
+  const out = { check: false, dryRun: false, firstPublish: [], renew: [] }
+  const lists = { "--first-publish": out.firstPublish, "--renew": out.renew }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === "--dry-run") out.dryRun = true
-    else if (a === "--first-publish") {
+    if (a === "--check") out.check = true
+    else if (a === "--dry-run") out.dryRun = true
+    else if (Object.hasOwn(lists, a)) {
       const name = argv[++i]
       if (!name || name.startsWith("--"))
-        return { ...out, error: "--first-publish needs a package name" }
-      out.firstPublish.push(name)
+        return { ...out, error: `${a} needs a package name` }
+      lists[a].push(name)
     } else return { ...out, error: `unknown argument ${a}` }
   }
   return out

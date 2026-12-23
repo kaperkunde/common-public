@@ -56,17 +56,27 @@ packages" pull request; merging that publishes to npm.
 
 ## New package
 
-A package's first release needs npm's trusted publishing set up for it, by
-hand, once. A missing trust fails the release with `E404 Not Found - PUT`.
-`pnpm trust:setup` does the clicking: it checks every public package in
-`packages/`, adds the missing trust for `release.yml` and leaves existing ones
-alone (`--dry-run` prints the plan; `--first-publish <pkg>` publishes a `0.0.0`
-placeholder for a package npm does not have yet, then adds its trust).
+First see whether it can be a new subpath of a package that does the same job
+(as `@kaperkunde/ai/embeddings` is): that needs no setup at npm.
 
-1. Run it from claude-dev, after `npm login --auth-type=web`.
-2. Approve the one web 2FA and tick "skip two-factor authentication for the
-   next 5 minutes".
-3. Run it just before the first release: a new trust that has not published
-   within 2 days expires.
+npm wants a person with two-factor authentication to create a package and to add
+its trusted publisher (the "trust"); a token or a CI job cannot. That is once per
+package: every release after it is automatic. `pnpm trust:setup` does it for all
+packages that need it in one go:
 
-It needs a person at the keyboard and is never run in CI.
+1. Merge everything else first, and run it just before merging the "Version
+   packages" pull request: npm drops a trust that has not published within 2
+   days, though it still lists it.
+2. In a terminal, after `npm login --auth-type=web`, run `pnpm trust:setup`. Add
+   `--first-publish <pkg>` for each package npm does not have yet; that publishes
+   a `0.0.0` placeholder. `--dry-run` prints the plan and needs no login.
+3. At the first approval of a trust, tick "skip two-factor authentication for
+   the next 5 minutes", so that it covers the others too.
+
+It gives a new trust to every package that no trusted publisher has released yet,
+and leaves the rest alone. `--renew <pkg>` replaces the trust of a package that
+has released before.
+
+A missing or expired trust fails the release with `E404 Not Found - PUT`; the
+release run warns about each package it could happen to. Run `pnpm trust:setup`,
+then re-run the failed job.

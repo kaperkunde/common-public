@@ -16,7 +16,7 @@
     "test": "vitest run --passWithNoTests",
     "changeset": "changeset",
     "trust:setup": "node scripts/npm-trust.mjs",
-    "release": "pnpm build && changeset publish"
+    "release": "pnpm build && node scripts/npm-trust.mjs --check && changeset publish"
   },
   "devDependencies": {
     "@changesets/cli": "3.2.0",
