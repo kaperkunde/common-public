@@ -595,6 +595,44 @@ describe("beaconHandler", () => {
     await stats.flush()
     expect(sink.events().map((e) => e.path)).toEqual(["/a", "/c"])
   })
+
+  it.each([
+    ["with a secret", {}],
+    ["without a secret", { hmacSecret: undefined }],
+    [
+      "with the app's own clientIp",
+      { clientIp: (h) => (h as Headers).get("x-forwarded-for") ?? "" },
+    ],
+  ] as [string, Partial<StatsOptions>][])(
+    "limits an IPv6 visitor by their /64, %s",
+    async (_name, options) => {
+      const { stats, sink } = await setup(options)
+      const handler = beaconHandler(stats, { limit: 1 })
+      for (const [path, ip] of [
+        ["/a", "2001:db8::1"],
+        ["/b", "2001:db8::2"],
+        ["/c", "2001:db8:0:1::1"],
+      ] as const) {
+        await handler(post({ t: "pageview", path }, { "x-forwarded-for": ip }))
+      }
+      await stats.flush()
+      expect(sink.events().map((e) => e.path)).toEqual(["/a", "/c"])
+    },
+  )
+
+  it("keeps the recorded visitor id on the full address", async () => {
+    const { stats, sink } = await setup()
+    for (const ip of ["2001:db8::1", "2001:db8::2"]) {
+      await stats.pageview(browser({ "x-forwarded-for": ip }), { path: "/" })
+    }
+    await stats.flush()
+    expect(new Set(sink.events().map((e) => e.visitor)).size).toBe(2)
+  })
+
+  it("keys a request nobody named as anon", async () => {
+    const { stats } = await setup()
+    expect(stats.visitorKey(new Headers())).toBe("anon")
+  })
 })
 
 describe("memoryRateLimit", () => {

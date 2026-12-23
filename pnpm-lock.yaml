@@ -223,6 +223,9 @@ importers:
 
   packages/pcpgg-protocol:
     dependencies:
+      '@kaperkunde/security':
+        specifier: workspace:^
+        version: link:../security
       ws:
         specifier: ^8.23.4
         version: 8.23.4
@@ -238,6 +241,10 @@ importers:
         version: 8.14.1
 
   packages/stats:
+    dependencies:
+      '@kaperkunde/security':
+        specifier: workspace:^
+        version: link:../security
     devDependencies:
       '@clickhouse/client':
         specifier: 1.26.0

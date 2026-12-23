@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
 
+import { clientIpFromHeaders } from "@kaperkunde/security"
+
 import { cleanPath, matchesAny } from "../core/path"
 import { browserOf, deviceOf, isBot, osOf } from "../core/ua"
 import {
@@ -112,7 +114,11 @@ export type Stats = {
   allows(kind: "step" | "event", funnelOrName: string, step?: string): boolean
   /** Does the path pass the ignore list? */
   tracked(path: string): boolean
-  /** Who a request counts as for rate limits: today's visitor id, else the address. */
+  /**
+   * Who a request counts as for rate limits: a hash of the day and the address,
+   * else the address. An IPv6 client counts by its /64, so for one this is not
+   * the visitor id its visits are recorded with.
+   */
   visitorKey(headers: HeaderBag): string
   /** Numbers for tests. */
   queued(): number
@@ -433,7 +439,11 @@ export function createStats(options: StatsOptions = {}): Stats {
     },
     tracked,
     visitorKey(bag) {
-      const ip = clientIp(bag)
+      const address = clientIp(bag).trim()
+      // An IPv6 client is limited by its /64: it usually holds all of it. The
+      // visitor id of a recorded visit stays on the full address.
+      const ip =
+        address && clientIpFromHeaders(new Headers(), { peer: address })
       return (
         visitorId({ secret: options.hmacSecret, ip, at: now() }) || ip || "anon"
       )

@@ -61,6 +61,9 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "dependencies": {
+    "@kaperkunde/security": "workspace:^"
+  },
   "peerDependencies": {
     "@clickhouse/client": "^1.26.0",
     "react": "^19.3.1"

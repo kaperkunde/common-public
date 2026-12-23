@@ -131,8 +131,9 @@ export default nodeBeaconHandler(stats)
 ```
 
 The body is at most 4 KB of JSON; only declared funnel steps and event names are
-recorded; values are cut; each visitor may send 60 a minute (`{ limit }`, or
-`{ rateLimit }` to replace the in-memory limiter); the answer is always 204.
+recorded; values are cut; each visitor may send 60 a minute, an IPv6 one counted by
+their /64 network (`{ limit }`, or `{ rateLimit }` to replace the in-memory
+limiter); the answer is always 204.
 
 ### In the browser
 

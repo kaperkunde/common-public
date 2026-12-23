@@ -1,6 +1,7 @@
 import http from "node:http"
 import net from "node:net"
 
+import { clientIpFromHeaders } from "@kaperkunde/security"
 import { WebSocketServer, type WebSocket } from "ws"
 
 import {
@@ -173,11 +174,13 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   const allowConnect = (address: string): boolean => {
+    // An IPv6 client counts by its /64: it usually holds all of it.
+    const key = clientIpFromHeaders(new Headers(), { peer: address })
     const now = Date.now()
-    const entry = connectAttempts.get(address)
+    const entry = connectAttempts.get(key)
 
     if (!entry || entry.resetAt <= now) {
-      connectAttempts.set(address, {
+      connectAttempts.set(key, {
         count: 1,
         resetAt: now + CONNECT_WINDOW_MS,
       })
@@ -191,9 +194,9 @@ export function createRelay(options: RelayOptions): Relay {
   const sweepAttempts = setInterval(() => {
     const now = Date.now()
 
-    for (const [address, entry] of connectAttempts) {
+    for (const [key, entry] of connectAttempts) {
       if (entry.resetAt <= now) {
-        connectAttempts.delete(address)
+        connectAttempts.delete(key)
       }
     }
   }, CONNECT_WINDOW_MS)
