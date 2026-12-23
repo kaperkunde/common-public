@@ -1,5 +1,11 @@
 # @kaperkunde/pcpgg-protocol
 
+## 0.2.2
+
+### Patch Changes
+
+- e29779e: The types now say that a tunnel frame is a `Uint8Array` over a plain `ArrayBuffer` (`encodeFrame`'s result and what `Transport.send` receives), which TypeScript 7 needs to pass it to a `WebSocket`. Nothing changes at run time, and apps change nothing.
+
 ## 0.2.1
 
 ### Patch Changes
