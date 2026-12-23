@@ -89,15 +89,21 @@ describe("decide", () => {
   it("asks for a first publish when the package is missing", () => {
     expect(decide({ versions: undefined })).toBe("first-publish")
   })
-  it("adds a trust until one has released", () => {
-    expect(decide({ versions: { "0.1.0": byPerson } })).toBe("add")
-    expect(decide({ versions: {} })).toBe("add")
+  it("adds a trust for a waiting release until one has released", () => {
+    const versions = { "0.1.0": byPerson }
+    expect(decide({ version: "0.2.0", versions })).toBe("add")
+    expect(decide({ version: "0.1.0", versions: {} })).toBe("add")
+  })
+  it("adds none when the version is out already, unless told", () => {
+    const p = { version: "0.1.0", versions: { "0.1.0": byPerson } }
+    expect(decide(p)).toBe("waits")
+    expect(decide({ ...p, renew: true })).toBe("renew")
   })
   it("leaves a package alone once a trust has released it, unless told", () => {
     const versions = { "0.1.0": byPerson, "0.2.0": byTrust }
     expect(releasedByTrust(versions)).toBe(true)
-    expect(decide({ versions })).toBe("ok")
-    expect(decide({ versions, renew: true })).toBe("add")
+    expect(decide({ version: "0.3.0", versions })).toBe("ok")
+    expect(decide({ version: "0.3.0", versions, renew: true })).toBe("renew")
   })
 })
 

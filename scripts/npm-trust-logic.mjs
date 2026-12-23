@@ -144,17 +144,21 @@ export const releasedByTrust = (versions) =>
   )
 
 /**
- * What to do for one package; `versions` is undefined when npm does not have it.
- * Returns "first-publish" (a placeholder, then a trust), "ok" or "add".
+ * What to do for one package; `version` is the one in its package.json and
+ * `versions` is undefined when npm does not have the package. Returns
+ * "first-publish" (a placeholder, then a trust), "renew", "ok", "add", or
+ * "waits": nothing to release now, so a new trust would expire unused.
  */
-export const decide = ({ versions, renew = false }) => {
+export const decide = ({ version, versions, renew = false }) => {
   if (!versions) return "first-publish"
-  return releasedByTrust(versions) && !renew ? "ok" : "add"
+  if (renew) return "renew"
+  if (releasedByTrust(versions)) return "ok"
+  return versions[version] ? "waits" : "add"
 }
 
 /**
- * npm would not add a trust. Given the parsed list, which old ones are in the
- * way? Only trusts for this same workflow are ever revoked.
+ * Given the parsed list, which old trusts must go before a new one is added?
+ * Only trusts for this same workflow are ever revoked.
  * Returns { ids } or { note } when there is nothing to revoke.
  */
 export const toRevoke = (list) => {
@@ -167,7 +171,7 @@ export const toRevoke = (list) => {
     note:
       list.entries.length > 0
         ? "a different trust exists; left alone"
-        : "npm refused the trust",
+        : "npm lists no trust to revoke",
   }
 }
 
