@@ -18,7 +18,7 @@ The Renovate preset lives in this repository at `renovate/default.json`:
 A preinstalled Chromium is named by `PLAYWRIGHT_CHROMIUM_EXECUTABLE`
 (`PW_CHROMIUM_PATH` is still read).
 
-ESLint presets need `eslint`, `eslint-config-next` 16 and
+ESLint presets need `eslint` 10, `eslint-config-next` 16 and
 `eslint-config-prettier` installed in the app; the Vitest and Playwright
 helpers need `vitest` and `@playwright/test`. All are optional peers, so an
 app installs only what it uses.
