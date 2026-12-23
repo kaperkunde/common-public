@@ -587,7 +587,7 @@ describe("runModel metering of failed attempts", () => {
       }),
       sse({ type: "message_stop" }),
     ]
-    type Ending = "cut" | "hang" | "overloaded"
+    type Ending = "cut" | "hang" | "overloaded" | "closed"
     let servers = 0
 
     /** The first request calls the tool; the second starts answering and ends as told. */
@@ -611,6 +611,7 @@ describe("runModel metering of failed attempts", () => {
             )
             // Erroring drops what is still queued, so let it be read first.
             await new Promise((resolve) => setTimeout(resolve, 50))
+            if (ending === "closed") controller.close()
             if (ending === "cut") controller.error(new TypeError("terminated"))
             if (ending === "overloaded") {
               controller.enqueue(
@@ -672,6 +673,19 @@ describe("runModel metering of failed attempts", () => {
         expect(rows[0]).toMatchObject({ failed: true, failureKind })
       },
     )
+
+    it("reports it when the stream closes early without an error, which passes for an answer", async () => {
+      const { rows, outcome } = await run("closed")
+      expect(outcome).toBeUndefined()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.requests).toHaveLength(2)
+      expect(rows[0]!.requests[0]).toMatchObject({
+        inputTokens: 50_000,
+        outputTokens: 250,
+      })
+      expect(rows[0]!.requests[1]).toMatchObject(inFlight)
+      expect(rows[0]!.failed).toBeUndefined()
+    })
 
     it("reports it when the caller aborts", async () => {
       const controller = new AbortController()

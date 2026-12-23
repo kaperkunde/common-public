@@ -105,7 +105,8 @@ export type LlmUsageRow<C> = {
    * those tokens were consumed: record and charge them like any other. The
    * request that was still being answered is among them only where the provider
    * says what it used up front (Anthropic, streamed): its input is whole, its
-   * `outputTokens` only what was counted as the answer began.
+   * `outputTokens` only what was counted as the answer began. Elsewhere it is
+   * missing, or an entry of zeros.
    */
   failed?: true
   /** What kind of failure, without any of its text: a timeout, the caller's abort, or anything else. */
@@ -356,7 +357,15 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
           )
         : await generate()
       usage = result.totalUsage
-      requests = requestsOf(result.steps)
+      // A stream closed before its end can still pass for an answer, its last
+      // step without usage: what the provider said as it began stands in.
+      requests = requestsOf(
+        result.steps.map((step) =>
+          step.usage.inputTokens === undefined
+            ? (begun.get(step.response.id) ?? step)
+            : step,
+        ),
+      )
       return result as unknown as GenerateTextResult<TOOLS, any, any> // eslint-disable-line @typescript-eslint/no-explicit-any
     } catch (error) {
       let text = error instanceof Error ? error.message : ""
