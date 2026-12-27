@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/mcp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "The MCP tool factory (strict JSON Schema 2020-12 inputs, one validator, outcomes as kinds, write results, long tools), the owner-by-link helpers, and web search and page reading for Kaperkunde's apps.",
   "license": "MIT",
   "type": "module",
