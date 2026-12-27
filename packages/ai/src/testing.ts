@@ -8,3 +8,9 @@ export {
 } from "./testing/fake-llm"
 export { fakeSpeech, type FakeSpeechOptions } from "./speech/fake"
 export { fakeEmbeddings, type FakeEmbeddingsOptions } from "./embeddings/fake"
+export {
+  memoryStore,
+  scriptedModel,
+  type MemoryStore,
+  type ScriptedModel,
+} from "./agents/testkit"

@@ -4,13 +4,15 @@ Model calls for Kaperkunde's apps, written once. A provider and config you hand
 values to, `runModel` with admission and usage hooks, fallback models, prompt
 cache marks, a tracing sink, generic model roles, backend choice (the
 deployment's model or a person's own), speech synthesis adapters, embeddings, and
-scripted fakes for tests. It holds no ledger, billing, pause or job code: the app owns
+an agent engine over ports,
+and scripted fakes for tests. It holds no ledger, billing, pause or job code: the app owns
 what is decided (admission, the books), the package owns the mechanics. Nothing
 in it names an app, a table, a role or an env var.
 
 Peer dependencies: `ai` ^7, `@ai-sdk/anthropic` ^4, `@ai-sdk/openai-compatible`
 ^3, `@kaperkunde/security` (for guarded fetches to a person's own endpoint),
-`@kaperkunde/next-kit` (for `Result`; only `./embeddings` needs it).
+`@kaperkunde/next-kit` (for `Result`; only `./embeddings` needs it),
+`@kaperkunde/mcp` (only `./tools` needs it). `./agents` needs none of them.
 
 ## `@kaperkunde/ai`
 
@@ -62,6 +64,60 @@ const result = await runModel({
   tools: {},
 })
 ```
+
+### The cache, one step, one answer
+
+`runModel` also takes:
+
+- `instructions` as several blocks. They stay apart only under a `cache` plan on
+  Anthropic; otherwise they are joined by a blank line.
+- `cache`: `{ system: number[], messages: number[], end: boolean }` says exactly
+  where Anthropic's marks go (indexes into the blocks, `sharedInstructions`
+  being block 0 where set, and into `messages`; `end` is the automatic mark), at
+  most `MAX_CACHE_MARKS`. `"none"` sets none.
+- `cacheTtl`: `"5m"` (the default) or `"1h"`.
+- `singleStep`: the tools carry no `execute`, the calls are answered and not
+  run, and the tool choice is `auto`.
+
+With none of them set, a call sends the same bytes as before they existed.
+
+`withoutReasoning(messages, { emptied })` gives a conversation without the
+model's reasoning, to be sent again; an assistant message left empty is dropped
+(`"drop"`, the default) or kept with an empty text part (`"keep"`).
+
+`askOneShot(runModel, { run, tool: { name, description, inputSchema }, read })`
+asks for one tool call and parses it with `read`, which returns
+`{ ok: true, value }` or `{ ok: false, problem }`. A refusal goes back to the
+model once, a reply in words is nudged once, and the answer is
+`{ ok: true, value }` or `{ ok: false, reason: "silent" | "refused", message }`.
+
+## `@kaperkunde/ai/agents`
+
+An agent engine that imports no SDK, database or app. A thread is long-lived and
+only ever appended to: there is no cut, rewind, reset or rebuild. You hand in
+the ports (`ModelPort`, `StorePort`, optionally a `FeedPort`) and an
+`AgentConfig`; see the types. It ships no SQL: the tables are yours.
+
+| Export                                          | What it does                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `runAgent`                                      | Claims the thread, compacts if over the mark, appends the input, loops until a tool in `ends`. |
+| `forkAgent`                                     | Asks something on the thread's exact prefix (so it reads the cache) without writing to it.     |
+| `feedThread`                                    | Appends your data a chunk at a time, summarising chunks as configured.                         |
+| `compact`, `needsCompaction`                    | A new epoch with fresh layers, the opening and a summary. Old rows stay.                       |
+| `askYesNo`, `ValidatorSilent`                   | One yes-or-no question to a model, asked twice at most.                                        |
+| `buildRequest`, `threadBreakpoints`             | The request's layout: tools sorted by name, layers, messages, and at most four cache marks.    |
+| `runLoop`, `runTool`, `appendTo`, `refusal` ... | The parts, for a host that keeps its own loop over a thread.                                   |
+
+## `@kaperkunde/ai/tools`
+
+The bridges to `@kaperkunde/mcp` tools (`defineTool`).
+
+| Export                                                                       | What it gives                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toModelTools(tools, { app, signal?, onCall?, onAnswer?, maxAnswerChars? })` | A catalogue as the AI SDK's `ToolSet`, run by the SDK. A refusal answers `{ ok: false, error, code }`.                                                                                                                 |
+| `toAgentTools(tools, { app: (ctx) => App, write })`                          | A catalogue as the engine's tools; names in `write` are of kind `write`.                                                                                                                                               |
+| `modelPort({ runModel, run: (req) => ({ context, ... }), maxAnswerChars? })` | The engine's `ModelPort` over `runModel`: one step a call, the engine's cache marks, no reasoning stored, tool answers cut at `MAX_TOOL_ANSWER` (12,000). `run` adds the context, model, fallback, activity and so on. |
+| `cachePlanOf(request)`                                                       | A request's breakpoints as a `cache` plan.                                                                                                                                                                             |
 
 ## `@kaperkunde/ai/speech`
 
@@ -118,7 +174,9 @@ conversation (`request.lastUserText`, `.tools`, `.answeringATool`,
 `.lastToolText`, `.called(name)`, `.takes(tool, arg)`); `replies` are handed out
 in order; every reply reports the same usage. `fake.baseURL` is the base URL,
 `fake.seen()` what it was sent, `fake.close()` stops it. `fakeSpeech` and
-`fakeEmbeddings` are re-exported.
+`fakeEmbeddings` are re-exported, and for the engine `memoryStore(init)` (an
+in-memory `StorePort`) and `scriptedModel(replies)` (a `ModelPort` answering from
+a script).
 
 ```ts
 const llm = await createFakeLlm({
