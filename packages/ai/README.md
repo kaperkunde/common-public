@@ -176,7 +176,8 @@ in order; every reply reports the same usage. `fake.baseURL` is the base URL,
 `fake.seen()` what it was sent, `fake.close()` stops it. `fakeSpeech` and
 `fakeEmbeddings` are re-exported, and for the engine `memoryStore(init)` (an
 in-memory `StorePort`) and `scriptedModel(replies)` (a `ModelPort` answering from
-a script).
+a script), with the small builders for both: `callOf`, `reply`, `usage`,
+`textTool`, `testConfig`, `userMsg`, `opening` and `serialise`.
 
 ```ts
 const llm = await createFakeLlm({
