@@ -1,7 +1,7 @@
 {
   "name": "@kaperkunde/ai",
   "version": "0.2.2",
-  "description": "Model calls for Kaperkunde's apps: provider and config, runModel with admission, usage and tracing hooks, fallback models, prompt-cache marks, generic model roles, backend choice, speech synthesis adapters, OpenAI-compatible embeddings, and scripted fakes for tests.",
+  "description": "Model calls for Kaperkunde's apps: provider and config, runModel with admission, usage and tracing hooks, fallback models, prompt-cache marks, generic model roles, backend choice, speech synthesis adapters, OpenAI-compatible embeddings, an agent engine over ports with its tool bridges, and scripted fakes for tests.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -22,6 +22,16 @@
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
     },
+    "./agents": {
+      "types": "./dist/agents/index.d.mts",
+      "import": "./dist/agents/index.mjs",
+      "default": "./dist/agents/index.mjs"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.mts",
+      "import": "./dist/tools.mjs",
+      "default": "./dist/tools.mjs"
+    },
     "./speech": {
       "types": "./dist/speech.d.mts",
       "import": "./dist/speech.mjs",
@@ -39,18 +49,22 @@
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/speech.ts src/embeddings.ts src/testing.ts --format esm --dts --clean",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "build": "tsdown src/index.ts src/speech.ts src/embeddings.ts src/testing.ts src/agents/index.ts src/tools.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.agents-tests.json"
   },
   "peerDependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.109",
+    "@kaperkunde/mcp": ">=0.4.0",
     "@kaperkunde/next-kit": ">=0.2.0",
     "@kaperkunde/security": ">=0.6.0",
     "ai": "^7.1.15"
   },
   "peerDependenciesMeta": {
     "@ai-sdk/anthropic": {
+      "optional": true
+    },
+    "@kaperkunde/mcp": {
       "optional": true
     },
     "@kaperkunde/next-kit": {
@@ -60,6 +74,7 @@
   "devDependencies": {
     "@ai-sdk/anthropic": "4.0.125",
     "@ai-sdk/openai-compatible": "3.0.109",
+    "@kaperkunde/mcp": "workspace:*",
     "@kaperkunde/next-kit": "workspace:*",
     "@kaperkunde/security": "workspace:*",
     "ai": "7.1.15",

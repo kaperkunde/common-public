@@ -14,10 +14,20 @@ export {
 export { chatModel, providerCacheSize, type ResolvedBackend } from "./provider"
 export {
   CACHE_MARK,
+  MAX_CACHE_MARKS,
+  cacheMark,
   markCachePrefix,
   wholeInstructions,
   type CacheAsk,
+  type CachePlan,
+  type CacheTtl,
 } from "./cache"
+export {
+  REASONING_PARTS,
+  withoutReasoning,
+  type WithoutReasoningOptions,
+} from "./reasoning"
+export { NUDGE, askOneShot, type OneShotAnswer } from "./one-shot"
 export { fallbackWorthy } from "./fallback"
 export { BackendRefusedError } from "./refusal"
 export {
