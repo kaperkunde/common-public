@@ -1,5 +1,14 @@
 # @kaperkunde/pcpgg-protocol
 
+## 0.2.3
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/security@0.7.0
+
 ## 0.2.2
 
 ### Patch Changes
