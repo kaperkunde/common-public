@@ -110,6 +110,13 @@ export type PublicFetchOptions = RequestInit &
     maxRedirects?: number
     /** Defaults to 15 seconds. */
     timeoutMs?: number
+    /**
+     * "manual" hands a 3xx answer back as it is, whatever maxRedirects says,
+     * for a caller with rules of its own about where it may lead. The address
+     * check still applies to each request the caller then makes through here.
+     * Any other value is ignored: maxRedirects decides.
+     */
+    redirect?: RequestInit["redirect"]
   }
 
 const agents = new WeakMap<object, Agent>()
@@ -130,7 +137,8 @@ function agentFor(allow: AddressPolicy["allow"]): Agent {
  * https only, no credentials in the URL, an IP literal checked before
  * connecting (it never reaches a lookup), every name checked as the socket
  * connects, and redirects either refused or followed by hand and checked
- * again. Throws NotPublicError for an address it will not reach.
+ * again (or handed back with `redirect: "manual"`). Throws NotPublicError
+ * for an address it will not reach.
  */
 export async function publicFetch(
   input: string | URL,
@@ -187,6 +195,10 @@ export async function publicFetch(
       throw error
     }
 
+    if (init.redirect === "manual") {
+      return response as unknown as Response
+    }
+
     const location = response.headers.get("location")
     if (response.status >= 300 && response.status < 400 && location) {
       await response.body?.cancel()
@@ -227,4 +239,62 @@ export async function publicFetch(
 
     return response as unknown as Response
   }
+}
+
+/**
+ * A response's body, up to maxBytes: the rest is left unread and `truncated`
+ * says so.
+ */
+export async function readCapped(
+  response: Pick<Response, "body">,
+  maxBytes: number,
+): Promise<{ bytes: Buffer; truncated: boolean }> {
+  if (!response.body) {
+    return { bytes: Buffer.alloc(0), truncated: false }
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+
+  for (;;) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      return { bytes: Buffer.concat(chunks), truncated: false }
+    }
+
+    if (size + value.byteLength > maxBytes) {
+      chunks.push(value.subarray(0, maxBytes - size))
+      await reader.cancel().catch(() => {})
+      return { bytes: Buffer.concat(chunks), truncated: true }
+    }
+
+    chunks.push(value)
+    size += value.byteLength
+  }
+}
+
+/**
+ * Why a fetch failed, in a few words: a timeout, the system's error code, or
+ * the error's message cut short.
+ */
+export function describeFetchError(error: unknown, timeoutMs: number): string {
+  if (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  ) {
+    return `no answer within ${Math.round(timeoutMs / 1000)} seconds`
+  }
+
+  // fetch wraps the system error as `cause`; node:http reports it directly.
+  const source =
+    error instanceof Error && error.cause ? (error.cause as unknown) : error
+  const code =
+    source && typeof source === "object" && "code" in source
+      ? String((source as { code: unknown }).code)
+      : ""
+  const message = error instanceof Error ? error.message : String(error)
+
+  return (code || message).slice(0, 200)
 }
