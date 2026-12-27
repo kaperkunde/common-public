@@ -60,6 +60,8 @@ const tools = webTools<Session>({
 - `buildSearchRequest`, `readSearchResults`, `decodeBody`, `htmlToMarkdown` and `sliceText` are
   pure, for an app that sends its own requests. A provider's answer is untrusted: only http(s)
   addresses, bounded texts, no hidden characters.
+- `htmlToMarkdown` bounds what would make a page slow: very long white space is cut, very deep
+  nesting is kept as plain text, and a page of more than 250,000 nodes is read only that far.
 - `createWebSearch` and `readPage` answer `{ ok: false, reason, message, retryAfterMs? }` rather
   than throw, and reach public addresses only. A `send` of your own replaces that check and must
   not follow redirects. A SearXNG on a private network needs one.

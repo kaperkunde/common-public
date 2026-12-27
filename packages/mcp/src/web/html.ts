@@ -1,6 +1,12 @@
-import domino from "@mixmark-io/domino"
 import TurndownService from "turndown"
 
+import {
+  boundAddresses,
+  eachElement,
+  flattenDeep,
+  parseDocument,
+  tidyText,
+} from "./html-bounds"
 import { CHARSET_SNIFF_BYTES, MAX_TITLE_CHARS } from "./limits"
 
 /**
@@ -15,8 +21,11 @@ import { CHARSET_SNIFF_BYTES, MAX_TITLE_CHARS } from "./limits"
  * of context.
  */
 
-const DROPPED =
-  "script, style, noscript, template, iframe, frame, frameset, object, embed, applet, svg, canvas, link, meta, base, head"
+const DROPPED = new Set(
+  "script style noscript template x-template iframe frame frameset object embed applet svg canvas link meta base head".split(
+    " ",
+  ),
+)
 
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"])
 const IMAGE_PROTOCOLS = new Set(["http:", "https:"])
@@ -90,21 +99,86 @@ export function decodeBody(
   return decoderFor(label ?? "utf-8").decode(bytes)
 }
 
-function absolute(
-  value: string | null,
-  base: string,
-  allowed: Set<string>,
-): string | null {
-  if (!value?.trim()) {
-    return null
+/**
+ * turndown's own rules for inline code and list items, with the same output,
+ * written again because theirs take time that grows with the square: a regular
+ * expression over a code span's text, and a search of the list for each item.
+ */
+function addLinearRules(service: TurndownService): void {
+  service.addRule("linearCode", {
+    filter: (node) =>
+      node.nodeName === "CODE" &&
+      !(
+        node.parentNode?.nodeName === "PRE" &&
+        !node.previousSibling &&
+        !node.nextSibling
+      ),
+    replacement: (content) => {
+      if (!content) return ""
+
+      const text = content.replace(/\r?\n|\r/g, " ")
+      const space =
+        text.startsWith("`") ||
+        text.endsWith("`") ||
+        (text.startsWith(" ") && text.endsWith(" ") && /[^ ]/.test(text))
+          ? " "
+          : ""
+      const runs = new Set(text.match(/`+/g))
+      let fence = "`"
+
+      while (runs.has(fence)) fence += "`"
+
+      return fence + space + text + space + fence
+    },
+  })
+
+  const positions = new WeakMap<Node, Map<Node, number>>()
+
+  function positionIn(list: Element, item: Node): number {
+    let found = positions.get(list)
+
+    if (!found) {
+      found = new Map()
+
+      for (let at = list.firstElementChild; at; at = at.nextElementSibling) {
+        found.set(at, found.size)
+      }
+
+      positions.set(list, found)
+    }
+
+    return found.get(item) ?? 0
   }
 
-  try {
-    const url = new URL(value.trim(), base)
-    return allowed.has(url.protocol) ? url.toString() : null
-  } catch {
-    return null
-  }
+  service.addRule("linearListItem", {
+    filter: "li",
+    replacement: (content, node, options) => {
+      const parent = node.parentNode as Element
+      let prefix = `${options.bulletListMarker}   `
+
+      if (parent.nodeName === "OL") {
+        const start = parent.getAttribute("start")
+        const index = positionIn(parent, node)
+
+        prefix = `${start ? Number(start) + index : index + 1}.  `
+      }
+
+      const paragraph = content.endsWith("\n")
+      let from = 0
+      let to = content.length
+
+      while (content[from] === "\n") from++
+      while (to > from && content[to - 1] === "\n") to--
+
+      const text = content.slice(from, to) + (paragraph ? "\n" : "")
+
+      return (
+        prefix +
+        text.replace(/\n/g, `\n${" ".repeat(prefix.length)}`) +
+        (node.nextSibling ? "\n" : "")
+      )
+    },
+  })
 }
 
 let service: TurndownService | null = null
@@ -130,6 +204,7 @@ function turndown(): TurndownService {
     replacement: () => "",
   })
   service.remove(["script", "style", "noscript", "template"])
+  addLinearRules(service)
 
   return service
 }
@@ -151,45 +226,60 @@ export function htmlToMarkdown(
     prune?: (doc: Document) => void
   } = {},
 ): { title: string | null; markdown: string } {
-  const doc = domino.createDocument(html)
+  const doc = parseDocument(html)
   const title = collapse(doc.title ?? "").slice(0, MAX_TITLE_CHARS) || null
 
-  for (const node of Array.from(doc.querySelectorAll(DROPPED))) {
-    node.parentNode?.removeChild(node)
-  }
+  eachElement(doc, (element) => {
+    if (!DROPPED.has(element.localName.toLowerCase())) return true
 
+    element.parentNode?.removeChild(element)
+    return false
+  })
+
+  flattenDeep(doc)
   prune?.(doc)
 
-  for (const link of Array.from(doc.querySelectorAll("a[href]"))) {
-    const href = absolute(link.getAttribute("href"), baseUrl, LINK_PROTOCOLS)
+  const resolve = boundAddresses(baseUrl)
 
-    if (href) {
-      link.setAttribute("href", href)
-    } else {
-      // javascript: and the like: keep the words, drop the target.
-      link.removeAttribute("href")
+  eachElement(doc, (element) => {
+    const name = element.localName.toLowerCase()
+
+    if (name === "a" && element.hasAttribute("href")) {
+      const href = resolve(element.getAttribute("href"), LINK_PROTOCOLS)
+
+      if (href) {
+        element.setAttribute("href", href)
+      } else {
+        // javascript: and the like: keep the words, drop the target.
+        element.removeAttribute("href")
+      }
+    } else if (name === "img") {
+      const src = resolve(element.getAttribute("src"), IMAGE_PROTOCOLS)
+
+      if (src) {
+        element.setAttribute("src", src)
+      } else {
+        // A data: image is bytes an assistant cannot use; its alt is words.
+        const alt = collapse(element.getAttribute("alt") ?? "")
+        element.parentNode?.replaceChild(doc.createTextNode(alt), element)
+        return false
+      }
     }
-  }
 
-  for (const image of Array.from(doc.querySelectorAll("img"))) {
-    const src = absolute(image.getAttribute("src"), baseUrl, IMAGE_PROTOCOLS)
-
-    if (src) {
-      image.setAttribute("src", src)
-    } else {
-      // A data: image is bytes an assistant cannot use; its alt is words.
-      const alt = collapse(image.getAttribute("alt") ?? "")
-      image.parentNode?.replaceChild(doc.createTextNode(alt), image)
-    }
-  }
+    return true
+  })
 
   const root = doc.body ?? doc.documentElement
+
+  if (root) tidyText(root)
+
   const markdown = root ? turndown().turndown(root) : ""
 
   return {
     title,
     markdown: markdown
-      .replace(/[ \t]+$/gm, "")
+      // Tried at the start of a run only: else its time grows with the square.
+      .replace(/(?<![ \t])[ \t]+$/gm, "")
       .replace(/\n{3,}/g, "\n\n")
       .trim(),
   }
