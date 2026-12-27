@@ -17,7 +17,7 @@ Each has its own README:
 | `@kaperkunde/next-kit`       | `Result`, `ActionState`, site and operator helpers, Prisma, the scheduler                                             |
 | `@kaperkunde/mail`           | SMTP transport, the themed email template, Mailpit test helpers                                                       |
 | `@kaperkunde/auth`           | The Better Auth MCP preset, OAuth discovery, route auth                                                               |
-| `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers                                                                    |
+| `@kaperkunde/mcp`            | The MCP tool factory and the owner-by-link helpers; web search and page reading                                       |
 | `@kaperkunde/stripe`         | The checked Stripe webhook core                                                                                       |
 | `@kaperkunde/hasura`         | JWTs, server and user clients, the GraphQL courier, the `kk-hasura` template CLI                                      |
 | `@kaperkunde/ai`             | Model calls: `runModel`, fallbacks, prompt-cache marks, roles, speech adapters, embeddings, test fakes                |
@@ -54,6 +54,9 @@ pnpm changeset        # in every pull request that changes a package
 
 Releases are automatic: merging to `main` opens or updates a "Version
 packages" pull request; merging that publishes to npm.
+
+A published package's `engines.node` (`>=24`) is the oldest Node it runs on, not the toolchain's
+(`.nvmrc`). Renovate leaves it alone; raising it takes a changeset.
 
 ## New package
 

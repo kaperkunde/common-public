@@ -1,4 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>kaperkunde/common-public//renovate/default"]
+  "extends": ["github>kaperkunde/common-public//renovate/default"],
+  "packageRules": [
+    {
+      "description": "The published packages' engines.node is the oldest Node we support, not the toolchain's: a person raises it, with a changeset.",
+      "matchFileNames": ["packages/*/package.json"],
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    }
+  ]
 }

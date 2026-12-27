@@ -4,10 +4,12 @@ import type { AddressInfo } from "node:net"
 import { describe, expect, it } from "vitest"
 
 import {
+  describeFetchError,
   isPublicAddress,
   NotPublicError,
   publicFetch,
   publicLookup,
+  readCapped,
 } from "./net"
 
 describe("isPublicAddress", () => {
@@ -163,5 +165,95 @@ describe("publicFetch", () => {
       echo.close()
       origin.close()
     }
+  })
+})
+
+describe('publicFetch with redirect: "manual"', () => {
+  it("hands the 3xx back, following nothing", async () => {
+    let asked = 0
+    const server = http.createServer((_req, res) => {
+      asked++
+      res.writeHead(302, { location: "http://10.0.0.1/" }).end()
+    })
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    const { port } = server.address() as AddressInfo
+    const allow = (a: string) => a === "127.0.0.1"
+
+    try {
+      for (const maxRedirects of [0, 3]) {
+        const res = await publicFetch(`http://127.0.0.1:${port}/`, {
+          allow,
+          maxRedirects,
+          redirect: "manual",
+        })
+        expect(res.status).toBe(302)
+        expect(res.headers.get("location")).toBe("http://10.0.0.1/")
+      }
+      expect(asked).toBe(2)
+    } finally {
+      server.close()
+    }
+  })
+})
+
+describe("readCapped", () => {
+  const stream = (...parts: string[]) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const part of parts) {
+            controller.enqueue(new TextEncoder().encode(part))
+          }
+          controller.close()
+        },
+      }),
+    )
+
+  it("reads a whole body within the limit, and at it", async () => {
+    const read = await readCapped(stream("ab", "cd"), 4)
+    expect(read.bytes.toString()).toBe("abcd")
+    expect(read.truncated).toBe(false)
+  })
+
+  it("cuts a body over the limit and stops reading", async () => {
+    let cancelled = false
+    const endless = new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode("abc"))
+        },
+        cancel() {
+          cancelled = true
+        },
+      }),
+    )
+    const read = await readCapped(endless, 7)
+    expect(read.bytes.toString()).toBe("abcabca")
+    expect(read.truncated).toBe(true)
+    expect(cancelled).toBe(true)
+  })
+
+  it("takes no body as empty", async () => {
+    const read = await readCapped({ body: null }, 1)
+    expect(read).toMatchObject({ truncated: false })
+    expect(read.bytes.length).toBe(0)
+  })
+})
+
+describe("describeFetchError", () => {
+  it("says a timeout, the system's code, or the message cut short", () => {
+    expect(
+      describeFetchError(new DOMException("x", "TimeoutError"), 5_000),
+    ).toBe("no answer within 5 seconds")
+    expect(
+      describeFetchError(
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("no"), { code: "ECONNREFUSED" }),
+        }),
+        1,
+      ),
+    ).toBe("ECONNREFUSED")
+    expect(describeFetchError(new Error("y".repeat(300)), 1)).toHaveLength(200)
+    expect(describeFetchError("plain", 1)).toBe("plain")
   })
 })
