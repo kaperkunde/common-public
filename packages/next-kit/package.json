@@ -9,6 +9,9 @@
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/next-kit"
   },
+  "engines": {
+    "node": ">=24"
+  },
   "sideEffects": false,
   "files": [
     "dist"
