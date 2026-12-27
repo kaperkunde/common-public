@@ -2,7 +2,11 @@
 // part of it used here.
 declare module "@mixmark-io/domino" {
   const domino: {
-    createDocument(html?: string, force?: boolean): Document
+    createIncrementalHTMLParser(): {
+      end(html?: string): void
+      process(shouldPause: () => boolean): boolean
+      document(): Document
+    }
   }
   export default domino
 }

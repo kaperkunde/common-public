@@ -1,0 +1,50 @@
+[
+  {
+    "name": "article",
+    "html": "<!doctype html>\n<html lang=\"en\">\n  <head><meta charset=\"utf-8\"><title>  An\n  article </title><style>p{}</style></head>\n  <body>\n    <header><nav><ul><li><a href=\"/\">Home</a></li><li><a href=\"../about\">About</a></li></ul></nav></header>\n    <main>\n      <h1>Title &amp; more</h1>\n      <p>First   paragraph with <em>emphasis</em>, <strong> spaced strong </strong>and\n      a <a href=\"other#part\" title=\"A  title\">link</a>.<br>Second line.&nbsp;&nbsp;Kept.</p>\n      <hr>\n      <blockquote><p>Quoted</p><blockquote>Twice</blockquote></blockquote>\n      <img src=\"/a b.png\" alt=\"A (picture)\"><img src=\"data:image/png;base64,AA\" alt=\"Inline   chart\">\n      <p><a href=\"javascript:void(0)\">nothing</a> <a href=\"/icon\"></a> <a href=\"mailto:a@example.com\">mail</a></p>\n    </main>\n    <script>if (a < b) {}</script><svg><title>x</title></svg><template><p>no</p></template>\n    <footer>&copy; 2026</footer>\n  </body>\n</html>",
+    "expected": {
+      "title": "An article",
+      "markdown": "-   [Home](https://example.com/)\n-   [About](https://example.com/about)\n\n# Title & more\n\nFirst paragraph with *emphasis*, **spaced strong** and a [link](https://example.com/docs/other#part \"A  title\").\nSecond line.  Kept.\n\n---\n\n> Quoted\n>\n> > Twice\n\n![A (picture)](https://example.com/a%20b.png)Inline chart\n\nnothing [mail](mailto:a@example.com)\n\n© 2026"
+    }
+  },
+  {
+    "name": "lists",
+    "html": "<ol start=\"3\"><li>three</li><li><p>four, a paragraph</p><ul><li>nested<ul><li>deeper</li></ul></li></ul></li>\n  <li>five<br>more</li></ol>\n<ul>\n  <li> spaced </li>\n  <li></li>\n  <li><blockquote>q</blockquote></li>\n</ul>\n<dl><dt>Term</dt><dd>Meaning</dd></dl>",
+    "expected": {
+      "title": null,
+      "markdown": "3.  three\n4.  four, a paragraph\n\n    -   nested\n        -   deeper\n5.  five\n    more\n\n-   spaced\n\n-   > q\n\nTerm\n\nMeaning"
+    }
+  },
+  {
+    "name": "code",
+    "html": "<p>Run <code>npm i</code>, <code>a `tick` b</code>, <code>`</code>, <code> padded </code> or <code><br>broken</code>.</p>\n<pre><code class=\"language-js\">const a = 1\n  if (a) {\n\t<span class=\"k\">return</span>   a   \n  }\n\n```\n</code></pre>\n<pre><code><span>x</span> <b>y</b></code>\n</pre>\n<pre>   plain   pre\n      indented <code>inline</code>  \n</pre>",
+    "expected": {
+      "title": null,
+      "markdown": "Run `npm i`, ``a `tick` b``, `` ` ``, `padded` or`   broken`.\n\n````js\nconst a = 1\n  if (a) {\n\treturn   a\n  }\n\n```\n````\n\n```\nx y\n```\n\n   plain   pre\n      indented `inline`"
+    }
+  },
+  {
+    "name": "table",
+    "html": "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td><a href=\"?q=2\">2</a></td></tr></tbody></table>\n<h2>Sub <span> </span>title</h2><h3></h3><div> </div><span>a</span> <!-- c --> <span>b</span><i> </i>c",
+    "expected": {
+      "title": null,
+      "markdown": "a\n\nb\n\n1\n\n[2](https://example.com/docs/page?q=2)\n\n## Sub title\n\na b c"
+    }
+  },
+  {
+    "name": "unclosed",
+    "html": "<p>one<p>two <b>bold <i>both</b> italic?</i> after<ul><li>x<li>y</ul><font color=red>old<font size=2>style<p>end",
+    "expected": {
+      "title": null,
+      "markdown": "one\n\ntwo **bold *both*** *italic?* after\n\n-   x\n-   y\n\noldstyle\n\nend"
+    }
+  },
+  {
+    "name": "unicode",
+    "html": "<p>Ünïcode — “quotes” *stars* _under_ [brackets] 1. not a list</p><p># not a heading</p><p>- not an item</p><p>&gt; not a quote</p><p>===</p>",
+    "expected": {
+      "title": null,
+      "markdown": "Ünïcode — “quotes” \\*stars\\* \\_under\\_ \\[brackets\\] 1. not a list\n\n\\# not a heading\n\n\\- not an item\n\n\\> not a quote\n\n\\==="
+    }
+  }
+]

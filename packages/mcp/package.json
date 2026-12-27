@@ -58,7 +58,7 @@
     "@kaperkunde/auth": ">=0.3.3",
     "@kaperkunde/security": ">=0.7.0",
     "jose": "^6.3.1",
-    "@mixmark-io/domino": "^2.2.0",
+    "@mixmark-io/domino": "^2.3.0",
     "turndown": "^7.2.5"
   },
   "peerDependenciesMeta": {
