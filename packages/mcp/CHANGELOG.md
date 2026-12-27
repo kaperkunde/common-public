@@ -1,5 +1,19 @@
 # @kaperkunde/mcp
 
+## 0.5.0
+
+### Minor Changes
+
+- a5ae11f: New subpath `@kaperkunde/mcp/web`: web search (Brave, Tavily, Exa, Serper, SearXNG), page reading as Markdown, and `web_search` / `read_page` tools. It needs `@kaperkunde/security` 0.7 or later, `turndown` and `@mixmark-io/domino`, all optional peers; nothing else in the package loads them.
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/auth@0.3.3
+  - @kaperkunde/security@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

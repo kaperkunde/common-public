@@ -1,5 +1,15 @@
 # @kaperkunde/security
 
+## 0.7.0
+
+### Minor Changes
+
+- a5ae11f: `/net`: `readCapped` reads a body up to a limit, `describeFetchError` says why a fetch failed, and `publicFetch` with `redirect: "manual"` hands a 3xx back.
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+
 ## 0.6.0
 
 ### Minor Changes

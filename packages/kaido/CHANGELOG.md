@@ -1,5 +1,17 @@
 # @kaperkunde/kaido
 
+## 0.1.1
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/mcp@0.5.0
+  - @kaperkunde/next-kit@0.2.1
+  - @kaperkunde/security@0.7.0
+
 ## 0.1.0
 
 ### Minor Changes
