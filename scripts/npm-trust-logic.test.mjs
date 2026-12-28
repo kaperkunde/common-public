@@ -3,9 +3,11 @@ import {
   decide,
   matchesTrust,
   authRequest,
+  changesetNames,
   npmIsNew,
   parseArgs,
   parseTrustList,
+  planNew,
   readNpmJson,
   redact,
   releaseWarning,
@@ -228,6 +230,11 @@ describe("authRequest", () => {
     expect(authRequest(`npm notice hi\n${eotp}\n`)?.authUrl).toContain("abc")
     expect(authRequest("", eotp)?.authUrl).toContain("abc")
   })
+  it("finds it after what npm trust github prints first", () => {
+    const about = JSON.stringify({ package: "@kaperkunde/x" }, null, 2)
+    const error = JSON.stringify(JSON.parse(eotp), null, 2)
+    expect(authRequest(`${about}\n${error}\n`)?.authUrl).toContain("abc")
+  })
   it("is undefined for anything else", () => {
     expect(authRequest("[]")).toBeUndefined()
     expect(authRequest('{"error":{"code":"E404"}}')).toBeUndefined()
@@ -238,5 +245,40 @@ describe("authRequest", () => {
       ok: false,
       reason: "needs a one-time password",
     })
+  })
+})
+
+describe("planNew", () => {
+  const name = "@kaperkunde/x"
+  const changeset = `---\n"@kaperkunde/y": patch\n"${name}": minor\n---\n\nNew.\n`
+  const p = {
+    name,
+    found: { name, version: "0.0.0" },
+    changesets: [changeset],
+    versions: undefined,
+  }
+  it("publishes a new package with a changeset or a version", () => {
+    expect(planNew(p)).toEqual({ todo: "publish" })
+    const found = { name, version: "0.1.0" }
+    expect(planNew({ ...p, found, changesets: [] })).toEqual({
+      todo: "publish",
+    })
+  })
+  it("goes on with the trust when only the placeholder is there", () => {
+    expect(planNew({ ...p, versions: { "0.0.0": {} } })).toEqual({
+      todo: "trust",
+    })
+  })
+  it("stops otherwise, and says why", () => {
+    expect(planNew({ ...p, found: undefined }).stop).toContain("packages/")
+    expect(planNew({ ...p, changesets: [] }).stop).toContain("changeset")
+    expect(planNew({ ...p, versions: { "0.1.0": {} } }).stop).toContain(
+      "trust:setup",
+    )
+  })
+  it("reads only the names a changeset releases", () => {
+    expect(changesetNames(changeset)).toEqual(["@kaperkunde/y", name])
+    expect(changesetNames(`---\n"${name}": none\n---\n`)).toEqual([])
+    expect(changesetNames(`---\n---\n\n"${name}": minor\n`)).toEqual([])
   })
 })

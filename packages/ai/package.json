@@ -1,7 +1,7 @@
 {
   "name": "@kaperkunde/ai",
-  "version": "0.2.1",
-  "description": "Model calls for Kaperkunde's apps: provider and config, runModel with admission, usage and tracing hooks, fallback models, prompt-cache marks, generic model roles, backend choice, speech synthesis adapters, OpenAI-compatible embeddings, and scripted fakes for tests.",
+  "version": "0.3.0",
+  "description": "Model calls for Kaperkunde's apps: provider and config, runModel with admission, usage and tracing hooks, fallback models, prompt-cache marks, generic model roles, backend choice, speech synthesis adapters, OpenAI-compatible embeddings, an agent engine over ports with its tool bridges, and scripted fakes for tests.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -10,7 +10,7 @@
     "directory": "packages/ai"
   },
   "engines": {
-    "node": ">=26.15.1"
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -21,6 +21,16 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
+    },
+    "./agents": {
+      "types": "./dist/agents/index.d.mts",
+      "import": "./dist/agents/index.mjs",
+      "default": "./dist/agents/index.mjs"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.mts",
+      "import": "./dist/tools.mjs",
+      "default": "./dist/tools.mjs"
     },
     "./speech": {
       "types": "./dist/speech.d.mts",
@@ -39,18 +49,22 @@
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/speech.ts src/embeddings.ts src/testing.ts --format esm --dts --clean",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "build": "tsdown src/index.ts src/speech.ts src/embeddings.ts src/testing.ts src/agents/index.ts src/tools.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.agents-tests.json"
   },
   "peerDependencies": {
-    "@ai-sdk/anthropic": "^4.0.125",
-    "@ai-sdk/openai-compatible": "^3.0.109",
-    "@kaperkunde/next-kit": ">=0.2.0",
-    "@kaperkunde/security": ">=0.6.0",
-    "ai": "^7.1.15"
+    "@ai-sdk/anthropic": "^4.0.128",
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@kaperkunde/mcp": ">=0.6.0",
+    "@kaperkunde/next-kit": ">=0.2.1",
+    "@kaperkunde/security": ">=0.7.0",
+    "ai": "^7.1.20"
   },
   "peerDependenciesMeta": {
     "@ai-sdk/anthropic": {
+      "optional": true
+    },
+    "@kaperkunde/mcp": {
       "optional": true
     },
     "@kaperkunde/next-kit": {
@@ -58,11 +72,12 @@
     }
   },
   "devDependencies": {
-    "@ai-sdk/anthropic": "4.0.125",
-    "@ai-sdk/openai-compatible": "3.0.109",
+    "@ai-sdk/anthropic": "4.0.128",
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@kaperkunde/mcp": "workspace:*",
     "@kaperkunde/next-kit": "workspace:*",
     "@kaperkunde/security": "workspace:*",
-    "ai": "7.1.15",
+    "ai": "7.1.20",
     "zod": "4.6.7"
   },
   "publishConfig": {

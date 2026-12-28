@@ -7,7 +7,12 @@ import type {
   ToolSet,
 } from "ai"
 
-import { wholeInstructions, markCachePrefix } from "./cache"
+import {
+  markCachePrefix,
+  wholeInstructions,
+  type CachePlan,
+  type CacheTtl,
+} from "./cache"
 import { fallbackWorthy } from "./fallback"
 import { chatModel, type ResolvedBackend } from "./provider"
 import { fitCall, tracedCall, type StepLike, type TraceCall } from "./trace"
@@ -38,11 +43,30 @@ export type ModelRun<TOOLS extends ToolSet, C> = {
   model: string
   /** Asked once more when `model` fails on the provider's account (see `fallbackWorthy`). */
   fallbackModel?: string
-  instructions: string | ((shape: AskShape) => string)
+  /**
+   * The system instructions, or what makes them given how the tool call will be
+   * asked for. Several blocks stay apart only under a `cache` plan on Anthropic;
+   * otherwise they are sent as one text, a blank line between.
+   */
+  instructions: string | readonly string[] | ((shape: AskShape) => string)
   /** Instructions the same for every call of their kind; cached across callers. */
   sharedInstructions?: string
   /** A tool loop over a growing conversation: cache up to the end of each step. */
   cacheConversation?: boolean
+  /**
+   * Where the cache marks go (see `CachePlan`). With a plan exactly those marks
+   * are set and `cacheConversation` is not read; `"none"` sets none. Back ends
+   * that take no mark ignore it.
+   */
+  cache?: CachePlan
+  /** How long the provider keeps what the marks cache; five minutes where left out. */
+  cacheTtl?: CacheTtl
+  /**
+   * The model's calls are answered, not run: the tools carry no `execute` and
+   * one step is taken. Whatever the back end says, the tool choice is `auto`, as
+   * a model may answer in words alone.
+   */
+  singleStep?: boolean
   /** The first message is the stable part and is marked for the provider's cache. */
   messages: ModelMessage[]
   tools: TOOLS
@@ -269,7 +293,9 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
       attempt: attemptNo,
       backend,
     })
-    const toolChoice = run.toolChoice ?? backend.toolChoice
+    const toolChoice = run.singleStep
+      ? "auto"
+      : (run.toolChoice ?? backend.toolChoice)
     const own =
       typeof run.instructions === "function"
         ? run.instructions({ toolChoice })
@@ -277,6 +303,8 @@ export const createRunModel = <C>(hooks: ModelRunnerHooks<C>): RunModel<C> => {
     const prompt = markCachePrefix(backend.provider, own, run.messages, {
       shared: run.sharedInstructions,
       conversation: run.cacheConversation,
+      plan: run.cache,
+      ttl: run.cacheTtl,
       providerOptions: run.providerOptions,
     })
     const instructions = wholeInstructions(own, run.sharedInstructions)

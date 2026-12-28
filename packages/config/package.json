@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/config",
-  "version": "0.2.0",
+  "version": "1.0.1",
   "description": "Shared ESLint, Prettier, TypeScript, Vitest, Playwright and lint-staged presets for Kaperkunde's Next.js apps.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "type": "git",
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/config"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [

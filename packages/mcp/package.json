@@ -1,7 +1,7 @@
 {
   "name": "@kaperkunde/mcp",
-  "version": "0.4.0",
-  "description": "The MCP tool factory (strict JSON Schema 2020-12 inputs, one validator, outcomes as kinds, write results, long tools) and the owner-by-link helpers for Kaperkunde's apps.",
+  "version": "0.6.0",
+  "description": "The MCP tool factory (strict JSON Schema 2020-12 inputs, one validator, outcomes as kinds, write results, long tools), the owner-by-link helpers, and web search and page reading for Kaperkunde's apps.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -10,7 +10,7 @@
     "directory": "packages/mcp"
   },
   "engines": {
-    "node": ">=26.15.1"
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -41,18 +41,25 @@
       "types": "./dist/stateless.d.mts",
       "import": "./dist/stateless.mjs",
       "default": "./dist/stateless.mjs"
+    },
+    "./web": {
+      "types": "./dist/web.d.mts",
+      "import": "./dist/web.mjs",
+      "default": "./dist/web.mjs"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/owner.ts src/next.ts src/stateless.ts src/testing.ts --format esm --dts --clean",
+    "build": "tsdown src/index.ts src/owner.ts src/next.ts src/stateless.ts src/testing.ts src/web.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7",
-    "@kaperkunde/auth": ">=0.3.2",
-    "@kaperkunde/security": ">=0.6.0",
-    "jose": "^6.3.1"
+    "@kaperkunde/auth": ">=0.3.3",
+    "@kaperkunde/security": ">=0.7.0",
+    "jose": "^6.3.1",
+    "@mixmark-io/domino": "^2.3.0",
+    "turndown": "^7.2.5"
   },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/server": {
@@ -66,6 +73,12 @@
     },
     "jose": {
       "optional": true
+    },
+    "@mixmark-io/domino": {
+      "optional": true
+    },
+    "turndown": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -74,7 +87,10 @@
     "zod": "4.6.7",
     "@kaperkunde/auth": "workspace:*",
     "@kaperkunde/security": "workspace:*",
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "@mixmark-io/domino": "2.3.0",
+    "@types/turndown": "5.0.6",
+    "turndown": "7.2.5"
   },
   "publishConfig": {
     "access": "public",

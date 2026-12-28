@@ -1,5 +1,31 @@
 # @kaperkunde/mcp
 
+## 0.6.0
+
+### Minor Changes
+
+- 15bea70: `/web`: `htmlToMarkdown` has a new `drop` option, asked once of each element, to leave out what a page does not show, in time that grows with the page. `drop` and `prune` now see the page as parsed, before its bounds flatten anything: in 0.5.1, text that a page hid very deep could reach the answer. A page that holds more than 500 elements open is now read only up to there, and templates are no longer read as ordinary elements past 500 of them.
+
+## 0.5.1
+
+### Patch Changes
+
+- d83e3e4: `/web`: long runs of white space were slow to convert, and so were some other unusual pages (formatting elements never closed, very deep nesting, very many scripts or line breaks). `htmlToMarkdown` now takes time in proportion to the page. To do so it bounds what no ordinary page holds: white space past 1,000 characters in a row is cut, what is nested very deep is kept as plain text, and a page that makes more than 250,000 nodes, or parses for too long, is read only that far. The optional peer `@mixmark-io/domino` is now 2.3 or later.
+
+## 0.5.0
+
+### Minor Changes
+
+- a5ae11f: New subpath `@kaperkunde/mcp/web`: web search (Brave, Tavily, Exa, Serper, SearXNG), page reading as Markdown, and `web_search` / `read_page` tools. It needs `@kaperkunde/security` 0.7 or later, `turndown` and `@mixmark-io/domino`, all optional peers; nothing else in the package loads them.
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/auth@0.3.3
+  - @kaperkunde/security@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

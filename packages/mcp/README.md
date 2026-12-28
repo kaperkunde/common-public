@@ -8,6 +8,7 @@ helpers for asking the owner by link. Built on `@modelcontextprotocol/server`
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@kaperkunde/mcp`         | `defineTool` (a zod input published as JSON Schema 2020-12, every object closed, every property described; all four annotations; aliases; `long`), `registerTool`/`registerTools`/`serveTool` (arguments checked before the run, outcome mapped, output checked), the outcomes `ok`, `toolError`, `needsOwner`, `passOn`, `toCallToolResult`, `metaKeys`; `validate` (the one JSON Schema check, bounded, with placeholders); `defineInnerTool` with `exactlyOne`/`atLeastOne`/`notTogether`; `writeOutput`, `written`, `notWritten`, `readOutput`, `answered`, `refused`; `annotationsFor` |
 | `@kaperkunde/mcp/owner`   | `waitForOwner`, `OWNER_WAIT_MS`; `linkLabel`, `markdownLink`, `linkLastText`, `OWNER_LINK_RULE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `@kaperkunde/mcp/web`     | Web search and page reading (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `@kaperkunde/mcp/testing` | `catalogueProblems` (names, titles, descriptions — `descriptionStarts: USE_THIS_WHEN` — annotations, no passthrough, closed and described schemas, bounded integers), `markedExactly`                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ```ts
@@ -35,6 +36,43 @@ registerTools(server, [moveEvents], {
   log: (line) => requestLog.write(line),
 })
 ```
+
+## Web search and page reading (`@kaperkunde/mcp/web`)
+
+Needs `@kaperkunde/security`, `turndown` and `@mixmark-io/domino` beside zod.
+
+```ts
+import { createWebSearch, readPage, webTools } from "@kaperkunde/mcp/web"
+
+const search = createWebSearch({ provider: "brave", apiKey })
+const found = await search.search({ query: "a question", limit: 5 })
+const page = await readPage(url, {
+  userAgent: "my-app/1.0 (https://example.com)",
+})
+
+// The app keeps the addresses of each conversation's last results.
+const tools = webTools<Session>({
+  search: (session, params, signal) => session.search(params, signal),
+  read: (session, n, signal) => session.read(n, signal),
+})
+```
+
+- `buildSearchRequest`, `readSearchResults`, `decodeBody`, `htmlToMarkdown` and `sliceText` are
+  pure, for an app that sends its own requests. A provider's answer is untrusted: only http(s)
+  addresses, bounded texts, no hidden characters.
+- `htmlToMarkdown` bounds what would make a page slow: very long white space is cut, very deep
+  nesting is kept as plain text, and a page of more than 250,000 nodes, or with more than 500
+  elements open at once, is read only that far.
+- To leave out what a page hides, give it `drop(element, { cut })`: asked once of each element,
+  parents first, before anything is bounded, and never of what is inside a dropped one. `prune(doc)`
+  runs after it and gets the whole document; removing many elements from it one by one is slow.
+- `createWebSearch` and `readPage` answer `{ ok: false, reason, message, retryAfterMs? }` rather
+  than throw, and reach public addresses only. A `send` of your own replaces that check and must
+  not follow redirects. A SearXNG on a private network needs one.
+- `readPage` follows redirects within a site only, takes ports 80 and 443, reads HTML and plain
+  text, and sends no cookies. It does not read `robots.txt`.
+- `webTools` hands the model results by number, never an address to choose. The text is marked as
+  not being instructions; budgets and anything more that makes it safe for your prompt are yours.
 
 ## The rules it keeps
 

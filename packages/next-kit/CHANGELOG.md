@@ -1,5 +1,11 @@
 # @kaperkunde/next-kit
 
+## 0.2.1
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+
 ## 0.2.0
 
 ### Minor Changes

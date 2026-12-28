@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/legal",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Rendering and checking the kaperkunde/legal documents a site publishes, read from @kaperkunde/legal-docs.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "type": "git",
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/legal"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -50,7 +53,7 @@
     "remark-gfm": "^4.0.1"
   },
   "peerDependencies": {
-    "@kaperkunde/legal-docs": "^1.0.97",
+    "@kaperkunde/legal-docs": "^1.0.99",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {

@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/mail",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "One themed email template, SMTP under an app's own settings, and Mailpit helpers for tests.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "type": "git",
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/mail"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -35,10 +38,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "nodemailer": ">=11.1.0"
+    "nodemailer": ">=11.4.0"
   },
   "devDependencies": {
-    "nodemailer": "11.1.0"
+    "nodemailer": "11.4.0"
   },
   "publishConfig": {
     "access": "public",

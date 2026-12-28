@@ -1,0 +1,228 @@
+{
+  "anthropic: a tool loop over a kept thread": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":\"General notes for every thread.\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"The charter of this one.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"THE STORY SO FAR\\nNothing yet.\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I will look.\"},{\"type\":\"tool_use\",\"id\":\"call-old\",\"name\":\"look\",\"input\":{\"what\":\"queue\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"type\":\"text\",\"text\":\"What happened since.\"}]}],\"tools\":[{\"name\":\"look\",\"description\":\"Looks at the party.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}},{\"name\":\"done\",\"description\":\"Ends the turn.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\"}}"
+    },
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":\"General notes for every thread.\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"The charter of this one.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"THE STORY SO FAR\\nNothing yet.\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I will look.\"},{\"type\":\"tool_use\",\"id\":\"call-old\",\"name\":\"look\",\"input\":{\"what\":\"queue\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"type\":\"text\",\"text\":\"What happened since.\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"look\",\"input\":{\"what\":\"now\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_1\",\"content\":\"{\\\"ok\\\":true,\\\"seen\\\":[\\\"a\\\",\\\"b\\\"]}\"}]}],\"tools\":[{\"name\":\"look\",\"description\":\"Looks at the party.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}},{\"name\":\"done\",\"description\":\"Ends the turn.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\"}}"
+    }
+  ],
+  "anthropic: a summary with no tools": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4000,\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":\"General notes for every thread.\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"The charter of this one.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"THE STORY SO FAR\\nNothing yet.\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I will look.\"},{\"type\":\"tool_use\",\"id\":\"call-old\",\"name\":\"look\",\"input\":{\"what\":\"queue\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"type\":\"text\",\"text\":\"What happened since.\"},{\"type\":\"text\",\"text\":\"Sum it up.\"}]}]}"
+    }
+  ],
+  "anthropic: a checker with a verdict tool": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":300,\"system\":[{\"type\":\"text\",\"text\":\"Check the line.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A line.\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"tools\":[{\"name\":\"verdict\",\"description\":\"Gives the verdict.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\"}}"
+    }
+  ],
+  "anthropic: a gate with no tools": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":16,\"system\":[{\"type\":\"text\",\"text\":\"Yes or no.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Is it?\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]}"
+    }
+  ],
+  "anthropic: a writer whose lookups are not cached": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"system\":[{\"type\":\"text\",\"text\":\"How a line is written.\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"This party.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Write it.\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"tools\":[{\"name\":\"look\",\"description\":\"Looks at the party.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}},{\"name\":\"done\",\"description\":\"Ends the turn.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\",\"disable_parallel_tool_use\":true}}"
+    }
+  ],
+  "anthropic: a review with one tool": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":8000,\"system\":[{\"type\":\"text\",\"text\":\"You review an issue.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"The issue.\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"tools\":[{\"name\":\"verdict\",\"description\":\"Gives your verdict on the issue.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\"}}"
+    }
+  ],
+  "anthropic: a strict tool asked again": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"system\":[{\"type\":\"text\",\"text\":\"You give an opinion.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"The change.\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"Your last answer could not be used.\"}]}],\"tools\":[{\"name\":\"verdict\",\"description\":\"Gives your opinion.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"auto\"}}"
+    }
+  ],
+  "anthropic: the back end's required tool choice": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"system\":[{\"type\":\"text\",\"text\":\"Tool choice: required.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Go.\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"tools\":[{\"name\":\"verdict\",\"description\":\"Gives the verdict.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}],\"tool_choice\":{\"type\":\"any\"}}"
+    }
+  ],
+  "anthropic: a streamed call": [
+    {
+      "url": "https://model.invalid/v1/messages",
+      "method": "POST",
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "x-api-key": "test-key"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4096,\"cache_control\":{\"type\":\"ephemeral\"},\"system\":[{\"type\":\"text\",\"text\":\"Talk.\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Hello.\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"tools\":[{\"name\":\"look\",\"description\":\"Looks at the party.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false},\"eager_input_streaming\":true},{\"name\":\"done\",\"description\":\"Ends the turn.\",\"input_schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false},\"eager_input_streaming\":true}],\"tool_choice\":{\"type\":\"auto\"},\"stream\":true}"
+    }
+  ],
+  "openai-compatible: a tool loop over a kept thread": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"General notes for every thread.\\n\\nThe charter of this one.\"},{\"role\":\"user\",\"content\":\"THE STORY SO FAR\\nNothing yet.\"},{\"role\":\"assistant\",\"content\":\"I will look.\",\"tool_calls\":[{\"id\":\"call-old\",\"type\":\"function\",\"function\":{\"name\":\"look\",\"arguments\":\"{\\\"what\\\":\\\"queue\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"role\":\"user\",\"content\":\"What happened since.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"look\",\"description\":\"Looks at the party.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"done\",\"description\":\"Ends the turn.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\"}"
+    },
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"General notes for every thread.\\n\\nThe charter of this one.\"},{\"role\":\"user\",\"content\":\"THE STORY SO FAR\\nNothing yet.\"},{\"role\":\"assistant\",\"content\":\"I will look.\",\"tool_calls\":[{\"id\":\"call-old\",\"type\":\"function\",\"function\":{\"name\":\"look\",\"arguments\":\"{\\\"what\\\":\\\"queue\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"role\":\"user\",\"content\":\"What happened since.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"look\",\"arguments\":\"{\\\"what\\\":\\\"now\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"{\\\"ok\\\":true,\\\"seen\\\":[\\\"a\\\",\\\"b\\\"]}\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"look\",\"description\":\"Looks at the party.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"done\",\"description\":\"Ends the turn.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\"}"
+    }
+  ],
+  "openai-compatible: a summary with no tools": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":4000,\"messages\":[{\"role\":\"system\",\"content\":\"General notes for every thread.\\n\\nThe charter of this one.\"},{\"role\":\"user\",\"content\":\"THE STORY SO FAR\\nNothing yet.\"},{\"role\":\"assistant\",\"content\":\"I will look.\",\"tool_calls\":[{\"id\":\"call-old\",\"type\":\"function\",\"function\":{\"name\":\"look\",\"arguments\":\"{\\\"what\\\":\\\"queue\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call-old\",\"content\":\"{\\\"ok\\\":true}\"},{\"role\":\"user\",\"content\":\"What happened since.\"},{\"role\":\"user\",\"content\":\"Sum it up.\"}]}"
+    }
+  ],
+  "openai-compatible: a checker with a verdict tool": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":300,\"messages\":[{\"role\":\"system\",\"content\":\"Check the line.\"},{\"role\":\"user\",\"content\":\"A line.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"verdict\",\"description\":\"Gives the verdict.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\"}"
+    }
+  ],
+  "openai-compatible: a gate with no tools": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":16,\"messages\":[{\"role\":\"system\",\"content\":\"Yes or no.\"},{\"role\":\"user\",\"content\":\"Is it?\"}]}"
+    }
+  ],
+  "openai-compatible: a writer whose lookups are not cached": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"How a line is written.\\n\\nThis party.\"},{\"role\":\"user\",\"content\":\"Write it.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"look\",\"description\":\"Looks at the party.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"done\",\"description\":\"Ends the turn.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\"}"
+    }
+  ],
+  "openai-compatible: a review with one tool": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"max_tokens\":8000,\"messages\":[{\"role\":\"system\",\"content\":\"You review an issue.\"},{\"role\":\"user\",\"content\":\"The issue.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"verdict\",\"description\":\"Gives your verdict on the issue.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\"}"
+    }
+  ],
+  "openai-compatible: a strict tool asked again": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"You give an opinion.\"},{\"role\":\"user\",\"content\":\"The change.\"},{\"role\":\"user\",\"content\":\"Your last answer could not be used.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"verdict\",\"description\":\"Gives your opinion.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false},\"strict\":true}}],\"tool_choice\":\"auto\"}"
+    }
+  ],
+  "openai-compatible: the back end's required tool choice": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"Tool choice: required.\"},{\"role\":\"user\",\"content\":\"Go.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"verdict\",\"description\":\"Gives the verdict.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"],\"additionalProperties\":false}}}],\"tool_choice\":\"required\"}"
+    }
+  ],
+  "openai-compatible: a streamed call": [
+    {
+      "url": "https://model.invalid/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": "{\"model\":\"a-model\",\"messages\":[{\"role\":\"system\",\"content\":\"Talk.\"},{\"role\":\"user\",\"content\":\"Hello.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"look\",\"description\":\"Looks at the party.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"what\":{\"type\":\"string\"}},\"required\":[\"what\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"done\",\"description\":\"Ends the turn.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}},\"required\":[\"note\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    }
+  ]
+}

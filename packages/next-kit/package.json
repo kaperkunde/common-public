@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/next-kit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Result and ActionState, site and operator helpers, robots/sitemap/llms.txt, dates, text utilities, Prisma (MariaDB) helpers and a once-per-run job scheduler for Kaperkunde's Next.js apps.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "type": "git",
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/next-kit"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [

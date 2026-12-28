@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/waitlist",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The app's side of a beta waiting list kept by the Token Center: join, bypass reports, invite codes and referral links, the acceptance webhook, the self-heal and the branded emails.",
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,7 @@
     "directory": "packages/waitlist"
   },
   "engines": {
-    "node": ">=26.15.1"
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -43,8 +43,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "@kaperkunde/mail": ">=0.5.0",
-    "@kaperkunde/tokens": ">=0.9.0",
+    "@kaperkunde/mail": ">=0.5.1",
+    "@kaperkunde/tokens": ">=0.9.1",
     "react": "^19.3.1"
   },
   "devDependencies": {
@@ -53,7 +53,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
-    "nodemailer": "11.1.0",
+    "nodemailer": "11.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

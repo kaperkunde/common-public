@@ -1,5 +1,20 @@
 # @kaperkunde/pcpgg-protocol
 
+## 0.2.3
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/security@0.7.0
+
+## 0.2.2
+
+### Patch Changes
+
+- e29779e: The types now say that a tunnel frame is a `Uint8Array` over a plain `ArrayBuffer` (`encodeFrame`'s result and what `Transport.send` receives), which TypeScript 7 needs to pass it to a `WebSocket`. Nothing changes at run time, and apps change nothing.
+
 ## 0.2.1
 
 ### Patch Changes

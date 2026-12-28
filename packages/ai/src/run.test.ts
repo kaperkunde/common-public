@@ -715,3 +715,15 @@ describe("runModel metering of failed attempts", () => {
     expect(rows[0]!.failure).toBeUndefined()
   })
 })
+
+describe("runModel with several instruction blocks", () => {
+  it("sends them as one text where no mark is taken", async () => {
+    let sent: unknown
+    llm.setScript((request) => {
+      sent = (request.body.messages as unknown[])[0]
+      return undefined
+    })
+    await runner()(base({ instructions: ["One.", "Two."] }))
+    expect(sent).toEqual({ role: "system", content: "One.\n\nTwo." })
+  })
+})

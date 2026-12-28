@@ -1,5 +1,14 @@
 # @kaperkunde/waitlist
 
+## 0.4.1
+
+### Patch Changes
+
+- a5ae11f: `engines.node` is `>=24`: the oldest Node the packages run on, not the one they are developed with.
+- Updated dependencies [a5ae11f]
+  - @kaperkunde/mail@0.5.1
+  - @kaperkunde/tokens@0.9.1
+
 ## 0.4.0
 
 ### Minor Changes

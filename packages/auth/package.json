@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/auth",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Better Auth as the OAuth 2.1 server for an MCP connector: the preset, discovery routes, scope and consent checks, challenges, opaque tokens, and the auth forms' rules and messages.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "type": "git",
     "url": "git+https://github.com/kaperkunde/common-public.git",
     "directory": "packages/auth"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "sideEffects": false,
   "files": [
@@ -35,9 +38,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "@better-auth/cimd": "^1.7.31",
-    "@better-auth/mcp": "^1.7.31",
-    "better-auth": "^1.7.31"
+    "@better-auth/cimd": "^1.7.32",
+    "@better-auth/mcp": "^1.7.32",
+    "better-auth": "^1.7.32"
   },
   "peerDependenciesMeta": {
     "@better-auth/cimd": {
@@ -51,10 +54,10 @@
     }
   },
   "devDependencies": {
-    "@better-auth/cimd": "1.7.31",
-    "@better-auth/mcp": "1.7.31",
-    "@better-auth/oauth-provider": "1.7.31",
-    "better-auth": "1.7.31"
+    "@better-auth/cimd": "1.7.32",
+    "@better-auth/mcp": "1.7.32",
+    "@better-auth/oauth-provider": "1.7.32",
+    "better-auth": "1.7.32"
   },
   "publishConfig": {
     "access": "public",
