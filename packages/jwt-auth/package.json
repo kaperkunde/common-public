@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/jwt-auth",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Sign in to APIs with a short-lived JWT made with a private key (ES256, RS256): as the bearer token itself or exchanged for an access token, reused until shortly before it runs out, with settings for App Store Connect and GitHub Apps.",
   "license": "MIT",
   "type": "module",
