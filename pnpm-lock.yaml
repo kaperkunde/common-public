@@ -331,6 +331,12 @@ importers:
         specifier: 17.1.0
         version: 17.1.0
 
+  packages/jwt-auth:
+    dependencies:
+      '@kaperkunde/next-kit':
+        specifier: workspace:^
+        version: link:../next-kit
+
   packages/kaido:
     dependencies:
       '@kaperkunde/next-kit':

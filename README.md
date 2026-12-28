@@ -27,6 +27,7 @@ Each has its own README:
 | `@kaperkunde/waitlist`       | A beta waiting list kept by the Token Center: join, bypass reports, the acceptance webhook and the two branded emails                         |
 | `@kaperkunde/stats`          | Cookie-free visit statistics: the app's tracker and beacon, the ClickHouse store, a Ghost reader and the charts                               |
 | `@kaperkunde/kaido`          | Files issues in Kaido: client, redacting reports, route and form, MCP and AI tools, a stand-in for tests                                      |
+| `@kaperkunde/jwt-auth`       | Signs in to APIs with a short-lived JWT from a private key, or a token traded for it; App Store Connect and GitHub Apps ready-made            |
 
 ## Public or private
 
