@@ -61,16 +61,30 @@ const askApproval = (what, url) => {
   )
 }
 
+/** The sign-in as a header, as npm sends it when it waits; only to the registry. */
+const signInHeader = (url, { NPM_CONFIG_USERCONFIG, NPM_CONFIG_REGISTRY }) => {
+  if (new URL(url).origin !== new URL(NPM_CONFIG_REGISTRY).origin) return {}
+  const token = /:_authToken="?([^"\s]+)/.exec(
+    readFileSync(NPM_CONFIG_USERCONFIG, "utf8"),
+  )?.[1]
+  return token ? { authorization: `Bearer ${token}` } : {}
+}
+
 /**
  * Waits until the person has approved, and returns npm's one-time password. npm
  * answers 202 until then; anything it will not take back means no.
  */
-export const waitForApproval = async (doneUrl, signal, ms = APPROVAL_MS) => {
+export const waitForApproval = async (
+  doneUrl,
+  signal,
+  { ms = APPROVAL_MS, headers = {} } = {},
+) => {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     let res
     try {
       res = await fetch(doneUrl, {
+        headers,
         signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       })
       if (res.status === 200) {
@@ -82,7 +96,9 @@ export const waitForApproval = async (doneUrl, signal, ms = APPROVAL_MS) => {
       signal.throwIfAborted() // else the network failed: ask again
     }
     if (res && res.status !== 202 && res.status !== 429 && res.status < 500)
-      throw new Stop("the approval was refused or has expired")
+      throw new Stop(
+        `the approval was refused or has expired (npm answered ${res.status}). If nobody refused it, run this where every request leaves from the same address: a cloud sandbox may use several`,
+      )
     const wait = Number(res?.headers.get("retry-after")) * 1000 || 2000
     await sleep(Math.min(wait, Math.max(0, deadline - Date.now())), undefined, {
       signal,
@@ -200,7 +216,9 @@ const withApproval = async (what, args, options) => {
       throw new Stop(`${what}: npm gave no link to approve it with`)
     askApproval(what, need.authUrl)
     try {
-      const otp = await waitForApproval(need.doneUrl, options.signal)
+      const otp = await waitForApproval(need.doneUrl, options.signal, {
+        headers: signInHeader(need.doneUrl, options.env),
+      })
       env = { ...options.env, NPM_CONFIG_OTP: otp }
     } catch (e) {
       throw e instanceof Stop ? new Stop(`${what}: ${e.message}`) : e
