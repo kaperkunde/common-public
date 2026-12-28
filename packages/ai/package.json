@@ -55,7 +55,7 @@
   "peerDependencies": {
     "@ai-sdk/anthropic": "^4.0.128",
     "@ai-sdk/openai-compatible": "^3.0.112",
-    "@kaperkunde/mcp": ">=0.5.1",
+    "@kaperkunde/mcp": ">=0.6.0",
     "@kaperkunde/next-kit": ">=0.2.1",
     "@kaperkunde/security": ">=0.7.0",
     "ai": "^7.1.20"
