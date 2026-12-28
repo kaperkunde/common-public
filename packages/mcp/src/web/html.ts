@@ -2,9 +2,11 @@ import TurndownService from "turndown"
 
 import {
   boundAddresses,
+  copyTree,
   eachElement,
   flattenDeep,
   parseDocument,
+  removeElements,
   tidyText,
 } from "./html-bounds"
 import { CHARSET_SNIFF_BYTES, MAX_TITLE_CHARS } from "./limits"
@@ -22,7 +24,7 @@ import { CHARSET_SNIFF_BYTES, MAX_TITLE_CHARS } from "./limits"
  */
 
 const DROPPED = new Set(
-  "script style noscript template x-template iframe frame frameset object embed applet svg canvas link meta base head".split(
+  "script style noscript template iframe frame frameset object embed applet svg canvas link meta base head".split(
     " ",
   ),
 )
@@ -213,31 +215,45 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim()
 }
 
+export type MarkdownOptions = {
+  /**
+   * Whether to leave an element out, with all it holds: what a page does not
+   * show, say. Asked once of each element left after scripts, styles, frames
+   * and the like are gone, in document order, so a parent before its
+   * children, and never of what is in an element it has dropped. The element
+   * is in the page as parsed, with all of its text, what is yet to be asked
+   * about included; read it, don't change it. `cut` is true of an element
+   * the page was not read to the end of, past a bound: its text may be only
+   * a part.
+   */
+  drop?: (element: Element, info: { cut: boolean }) => boolean
+  /**
+   * Takes more out of the parsed page before it is converted, after `drop`.
+   * Removing many elements one by one takes time that grows with the square
+   * of their number; `drop` does not.
+   */
+  prune?: (doc: Document) => void
+}
+
 export function htmlToMarkdown(
   html: string,
   baseUrl: string,
-  {
-    prune,
-  }: {
-    /**
-     * Takes more out of the parsed page before it is converted: what a page
-     * does not show, say.
-     */
-    prune?: (doc: Document) => void
-  } = {},
+  { drop, prune }: MarkdownOptions = {},
 ): { title: string | null; markdown: string } {
-  const doc = parseDocument(html)
+  const { document: doc, unfinished } = parseDocument(html)
   const title = collapse(doc.title ?? "").slice(0, MAX_TITLE_CHARS) || null
+  removeElements(doc, (element) => DROPPED.has(element.localName.toLowerCase()))
 
-  eachElement(doc, (element) => {
-    if (!DROPPED.has(element.localName.toLowerCase())) return true
+  if (drop) {
+    copyTree(doc, (element) => drop(element, { cut: unfinished.has(element) }))
+  }
 
-    element.parentNode?.removeChild(element)
-    return false
-  })
+  if (prune) {
+    prune(doc)
+    copyTree(doc)
+  }
 
   flattenDeep(doc)
-  prune?.(doc)
 
   const resolve = boundAddresses(baseUrl)
 

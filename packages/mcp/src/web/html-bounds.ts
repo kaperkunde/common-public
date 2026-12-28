@@ -1,4 +1,5 @@
 import domino from "@mixmark-io/domino"
+import HTMLParser from "@mixmark-io/domino/lib/HTMLParser.js"
 
 /**
  * Bounds on a page before and after it is parsed. A page is untrusted, and
@@ -6,6 +7,10 @@ import domino from "@mixmark-io/domino"
  * square of its size: long runs of white space, formatting elements never
  * closed, deep nesting. Each is cut off here, far beyond what an ordinary
  * page holds, so an ordinary page reads the same with or without this.
+ *
+ * A page also hides things, and a caller takes those out by looking at the
+ * tree. So a bound may leave something out or read less of a page, but never
+ * moves it out of the element that holds it.
  */
 
 /** Nodes the parser makes before it stops reading the page. */
@@ -29,37 +34,95 @@ export const MAX_SPACE_RUN = 1_000
 const MAX_ATTRIBUTE_SPACE_RUN = 20
 /** Characters of link and image addresses in all, the base address included. */
 export const MAX_ADDRESS_CHARS = 4 * 1024 * 1024
-/** Templates past this many are read as ordinary unknown elements. */
-const MAX_TEMPLATES = 500
+/**
+ * Elements open at once; a page that goes further is read only up to there.
+ * domino, past 512, puts an element beside the one it belongs in, which would
+ * take it out of a hidden one.
+ */
+export const MAX_OPEN_ELEMENTS = 500
+/** Later <html> and <body> tags whose attributes are still read after a cut. */
+const MAX_ROOT_TAGS = 100
 
 const ELEMENT = 1
 const TEXT = 3
+
+const TOO_DEEP = Symbol("too deep")
+
+export type Parsed = {
+  document: Document
+  /** Elements the parser had not finished when it stopped early. */
+  unfinished: ReadonlySet<Node>
+}
 
 /**
  * The document, or as much of it as was read within the bounds: what comes
  * after is left out.
  */
-export function parseDocument(html: string): Document {
-  // Templates nested thousands deep end the parser's stack.
-  const source =
-    (html.match(/<template/gi)?.length ?? 0) > MAX_TEMPLATES
-      ? html.replace(/<(\/?)template/gi, "<$1x-template")
-      : html
+export function parseDocument(html: string): Parsed {
+  // Only the parser knows how many elements it holds open, which is not how
+  // deep the tree is. Watched for this parse alone: it runs in one go.
+  const stack = HTMLParser.ElementStack.prototype
+  const push = stack.push
+  let open: Node[] | undefined
+
+  stack.push = function (element) {
+    push.call(this, element)
+    open = this.elements
+
+    if (open.length > MAX_OPEN_ELEMENTS) throw TOO_DEEP
+  }
+
+  let cut: boolean
   const parser = domino.createIncrementalHTMLParser()
-
-  parser.end(source)
-
   const document = parser.document() as Document & { _nextnid?: number }
-  const until = Date.now() + PARSE_BUDGET_MS
-  let steps = 0
 
-  parser.process(
-    () =>
-      (document._nextnid ?? 0) > MAX_NODES ||
-      (++steps % 256 === 0 && Date.now() > until),
-  )
+  try {
+    parser.end(html)
 
-  return document
+    const until = Date.now() + PARSE_BUDGET_MS
+    let steps = 0
+
+    cut = parser.process(
+      () =>
+        (document._nextnid ?? 0) > MAX_NODES ||
+        (++steps % 256 === 0 && Date.now() > until),
+    )
+  } catch (error) {
+    if (error !== TOO_DEEP) throw error
+    cut = true
+  } finally {
+    stack.push = push
+  }
+
+  // Better no answer than one without the bound.
+  if (!open) throw new Error("This version of domino is not supported.")
+
+  if (cut) addRootAttributes(document, html)
+
+  return { document, unfinished: new Set(cut ? open : []) }
+}
+
+/**
+ * A later <html> or <body> tag adds its attributes to the first one, "hidden"
+ * among them, and a page cut off may not have been read that far.
+ */
+function addRootAttributes(document: Document, html: string): void {
+  let seen = 0
+
+  for (const [tag, name] of html.matchAll(/<(html|body)\b[^<>]*>/gi)) {
+    if (++seen > MAX_ROOT_TAGS) break
+
+    const own = domino.createDocument(tag)
+    const root = name!.toLowerCase() === "html"
+    const from = root ? own.documentElement : own.body
+    const to = root ? document.documentElement : document.body
+
+    for (const attribute of from ? Array.from(from.attributes) : []) {
+      if (to && !to.hasAttribute(attribute.name)) {
+        to.setAttribute(attribute.name, attribute.value)
+      }
+    }
+  }
 }
 
 /** The element after `node`'s subtree, in document order, inside `root`. */
@@ -121,6 +184,90 @@ export function eachElement(
 
     at = (inside && at.firstChild) || next
   }
+}
+
+/**
+ * Takes out the elements `unwanted` names, and all below MAX_OPEN_ELEMENTS:
+ * the tree can be deeper than the elements the parser held open, and what the
+ * parser moved up from there is no longer in what held it.
+ */
+export function removeElements(
+  root: Node,
+  unwanted: (element: Element) => boolean,
+): void {
+  let depth = 0
+  const left = () => {
+    depth--
+  }
+  let at: Node | null = root.firstChild
+
+  while (at) {
+    if (at.nodeType === ELEMENT) {
+      const element = at as Element
+
+      if (depth >= MAX_OPEN_ELEMENTS || unwanted(element)) {
+        const parent: Node = at.parentNode!
+        const next = after(at, root, left)
+
+        parent.removeChild(element)
+        at = next
+        continue
+      }
+
+      if (at.firstChild) {
+        depth++
+        at = at.firstChild
+        continue
+      }
+    }
+
+    at = after(at, root, left)
+  }
+}
+
+/**
+ * Puts a copy of the tree in its place, without the elements `drop` says and
+ * what is in them. A copy, since domino takes time in proportion to a node's
+ * siblings to remove it, after querySelectorAll or in a tree already asked
+ * for its childNodes.
+ */
+export function copyTree(
+  document: Document,
+  drop: (element: Element) => boolean = () => false,
+): void {
+  const root = document.documentElement
+  if (!root) return
+
+  if (drop(root)) {
+    document.removeChild(root)
+    return
+  }
+
+  const copy = root.cloneNode(false)
+  let into: Node = copy
+  const left = () => {
+    into = into.parentNode!
+  }
+  let at: Node | null = root.firstChild
+
+  while (at) {
+    if (at.nodeType === ELEMENT && drop(at as Element)) {
+      at = after(at, root, left)
+      continue
+    }
+
+    const node = at.cloneNode(false)
+    into.appendChild(node)
+
+    if (at.firstChild) {
+      into = node
+      at = at.firstChild
+    } else {
+      at = after(at, root, left)
+    }
+  }
+
+  document.replaceChild(copy, root)
 }
 
 const indents = (node: Node) =>

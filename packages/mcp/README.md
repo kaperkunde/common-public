@@ -61,7 +61,11 @@ const tools = webTools<Session>({
   pure, for an app that sends its own requests. A provider's answer is untrusted: only http(s)
   addresses, bounded texts, no hidden characters.
 - `htmlToMarkdown` bounds what would make a page slow: very long white space is cut, very deep
-  nesting is kept as plain text, and a page of more than 250,000 nodes is read only that far.
+  nesting is kept as plain text, and a page of more than 250,000 nodes, or with more than 500
+  elements open at once, is read only that far.
+- To leave out what a page hides, give it `drop(element, { cut })`: asked once of each element,
+  parents first, before anything is bounded, and never of what is inside a dropped one. `prune(doc)`
+  runs after it and gets the whole document; removing many elements from it one by one is slow.
 - `createWebSearch` and `readPage` answer `{ ok: false, reason, message, retryAfterMs? }` rather
   than throw, and reach public addresses only. A `send` of your own replaces that check and must
   not follow redirects. A SearXNG on a private network needs one.
