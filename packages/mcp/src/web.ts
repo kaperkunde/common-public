@@ -26,6 +26,7 @@ export {
   isHtml,
   looksLikeHtml,
   sliceText,
+  type MarkdownOptions,
 } from "./web/html"
 export { type Send, type WebAnswer } from "./web/answer"
 export { createWebSearch, type WebSearchOptions } from "./web/search"
