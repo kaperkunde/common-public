@@ -56,6 +56,9 @@ const standIn = async () => {
     }
     if (path === "/-/v1/done") {
       const answer = npm.answers[url.searchParams.get("authId")]
+      // Once signed in, only that sign-in may ask.
+      if (npm.sessions && req.headers.authorization !== `Bearer ${SESSION}`)
+        return send(403, { message: "forbidden" })
       if (answer === undefined) return send(202, {}, { "retry-after": "1" })
       if (!answer) return send(403, { error: "denied" })
       if (npm.sessions === 0) {
@@ -285,7 +288,7 @@ describe("waitForApproval", () => {
   it("gives up when nobody approves", async () => {
     const { signal } = new AbortController()
     await expect(
-      waitForApproval(`${npm.url}-/v1/done?authId=x`, signal, 50),
+      waitForApproval(`${npm.url}-/v1/done?authId=x`, signal, { ms: 50 }),
     ).rejects.toThrow("nobody approved in time")
   })
 })
