@@ -200,6 +200,21 @@ export const releaseWarning = ({ name, version, versions }) => {
 }
 
 /**
+ * After a failed release: the line about a package whose version is not out, or
+ * undefined. `tagged` is whether this run published it. Only names, versions and
+ * yes or no, so that it is safe in a public log.
+ */
+export const failedRelease = ({ name, version, versions, tagged }) => {
+  if (tagged || versions?.[version]) return undefined
+  const history = !versions
+    ? "npm does not have this package"
+    : releasedByTrust(versions)
+      ? "a trusted publisher has released it before"
+      : "no trusted publisher has ever released it, so its trust may be missing or expired"
+  return `${name}@${version}: not published; ${history}`
+}
+
+/**
  * What `pnpm release:new` has to do for a package: { todo: "publish" | "trust" }
  * or { stop: why }. `found` is its { name, version } in packages/, `changesets`
  * are the texts in .changeset/, `versions` is undefined when npm lacks it.

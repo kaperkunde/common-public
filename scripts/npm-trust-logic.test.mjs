@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   decide,
+  failedRelease,
   matchesTrust,
   authRequest,
   changesetNames,
@@ -145,6 +146,29 @@ describe("releaseWarning", () => {
     ).toBeUndefined()
     expect(
       releaseWarning({ ...p, versions: { "0.1.0": byTrust } }),
+    ).toBeUndefined()
+  })
+})
+
+describe("failedRelease", () => {
+  const p = { name: "@kaperkunde/x", version: "0.2.0", tagged: false }
+  it("says what npm knows about a package that did not go out", () => {
+    expect(failedRelease({ ...p, versions: undefined })).toBe(
+      "@kaperkunde/x@0.2.0: not published; npm does not have this package",
+    )
+    expect(failedRelease({ ...p, versions: { "0.1.0": byPerson } })).toContain(
+      "no trusted publisher has ever released it",
+    )
+    expect(failedRelease({ ...p, versions: { "0.1.0": byTrust } })).toContain(
+      "a trusted publisher has released it before",
+    )
+  })
+  it("is silent when the version is out, also before npm shows it", () => {
+    expect(
+      failedRelease({ ...p, versions: { "0.2.0": byTrust } }),
+    ).toBeUndefined()
+    expect(
+      failedRelease({ ...p, tagged: true, versions: { "0.1.0": byTrust } }),
     ).toBeUndefined()
   })
 })

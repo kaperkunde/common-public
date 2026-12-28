@@ -109,6 +109,7 @@ approvals but is untested. `--renew <pkg>` deletes the old trust first, for any
 package.
 
 A missing or expired trust fails the release with `E404 Not Found - PUT`; the
-release run warns about each package it could happen to. Run `pnpm trust:setup`
+release run warns about each package it could happen to, and after a failure lists
+the packages that did not go out. Run `pnpm trust:setup`
 (from `main` now, as the pull request is merged), then re-run the failed job. If it
 fails again, do the same with `--renew <pkg>`.
