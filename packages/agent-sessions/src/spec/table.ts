@@ -18,6 +18,7 @@ function toolsOf(capability: Capability): string {
 }
 
 const ARGUMENTS: Partial<Record<Capability, string>> = {
+  "compact.instructions": "`compact_session.instructions`",
   priority: "`send_message.priority`",
   connectors: "`start_session.connectors`",
   models: "`model` on start and send",

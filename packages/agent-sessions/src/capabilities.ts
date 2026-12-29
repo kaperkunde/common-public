@@ -35,6 +35,7 @@ export const CAPABILITIES = [
   "questions",
   "btw",
   "compact",
+  "compact.instructions",
   "commands",
   "repos.add",
   "environments",
@@ -59,6 +60,8 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
   btw: "Side questions answered from the session's context, nothing added to its conversation (ask_session, get_answer).",
   compact:
     "The session's context can be compacted on request (compact_session).",
+  "compact.instructions":
+    "A compaction takes instructions on what to keep (compact_session instructions).",
   commands: "Slash commands run in the session (run_command).",
   "repos.add":
     "Repositories can be attached to a running session (add_session_repos).",
@@ -75,7 +78,7 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
   signin:
     "The owner signs the provider in from PCP's page (login_status, login_start, login_finish).",
   priority:
-    "A message can say when a busy session takes it (send_message priority).",
+    "A message can say when a busy session takes it (send_message priority: later queues it, next steers the current turn, now interrupts and goes on with it).",
   connectors:
     "A session can be given the owner's connectors, such as PCP (start_session connectors).",
 }
@@ -319,6 +322,8 @@ export function capabilitiesOf(backend: SessionBackend): Capability[] {
     questions: !!backend.prompts && kinds.includes("question"),
     btw: !!backend.sideQuestions,
     compact: !!backend.compaction,
+    "compact.instructions":
+      !!backend.compaction && backend.compaction.instructions !== false,
     commands: !!backend.commands,
     "repos.add": !!backend.repos,
     environments: !!backend.environments,

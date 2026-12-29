@@ -33,6 +33,7 @@ const MEMBERS: Record<Capability, (keyof SessionBackend)[]> = {
   questions: ["prompts"],
   btw: ["sideQuestions"],
   compact: ["compaction"],
+  "compact.instructions": ["compaction"],
   commands: ["commands"],
   "repos.add": ["repos"],
   environments: ["environments"],
