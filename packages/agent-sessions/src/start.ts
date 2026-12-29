@@ -12,7 +12,7 @@ export class StartRefusal extends Refusal {
 export const GITHUB_REPO =
   /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/
 /** A cloud environment's (or a self-hosted pool's) id, as list_environments answers them. */
-export const ENVIRONMENT_ID = /^[A-Za-z][A-Za-z0-9_-]{2,127}$/
+export const ENVIRONMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/
 /** A branch name, conservatively. */
 export const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/
 /** A model's id as list_models answers them: no spaces or control characters. */

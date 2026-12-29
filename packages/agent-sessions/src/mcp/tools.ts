@@ -364,7 +364,16 @@ export function sessionTools(
                   `More GitHub repositories to attach (up to ${limits.extra_repos}), as owner/name, each on its default branch.`,
                 ),
             }
-          : {}),
+          : // Takes only the empty list, which asks for nothing (rule 6).
+            {
+              extra_repos: z
+                .array(z.string())
+                .max(0)
+                .optional()
+                .describe(
+                  "This provider starts a session on one repository: leave it out, or empty.",
+                ),
+            }),
         ...(backend.connectors
           ? {
               connectors: z
@@ -374,7 +383,15 @@ export function sessionTools(
                   `Whether it gets the owner's connectors (MCP servers such as PCP). Default ${backend.connectors.default}.`,
                 ),
             }
-          : {}),
+          : // Takes only false, which asks for nothing (rule 6).
+            {
+              connectors: z
+                .literal(false)
+                .optional()
+                .describe(
+                  "This provider gives a session no connectors: leave it out, or false.",
+                ),
+            }),
         title: title
           .optional()
           .describe("Its title, one line. Left out: the task's first words."),
@@ -459,7 +476,10 @@ export function sessionTools(
             branch: a.branch,
             extraRepos: a.extra_repos ?? [],
             ...(a.title !== undefined ? { title: a.title } : {}),
-            ...(a.connectors !== undefined ? { connectors: a.connectors } : {}),
+            // Without the capability only false gets here: nothing to say.
+            ...(backend.connectors && a.connectors !== undefined
+              ? { connectors: a.connectors }
+              : {}),
             ...(a.environment_id !== undefined
               ? { environmentId: a.environment_id }
               : {}),

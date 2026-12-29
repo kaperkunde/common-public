@@ -52,11 +52,13 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     name: "Codex cloud",
     status: "planned",
     source: "kaperkunde/openai-sessions-mcp",
-    capabilities: ["environments"],
+    capabilities: ["environments", "signin"],
     gaps: [
       "interrupt_session answers acknowledged: false (Codex cloud cannot cancel)",
-      "native prompts end the turn: state needs_permission with a note, nothing to answer",
+      "native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer",
       "environments are an operator's list, each bound to one repository and branch",
+      "one repository per session (extra_repos limit 0) and no connectors",
+      "sign-in is the Codex CLI's own: the code is the address the browser ends on",
     ],
   },
   {
