@@ -54,12 +54,31 @@ describe("sessionTools", () => {
     expect(props(full, "start_session")).toEqual(
       expect.arrayContaining(["connectors", "model", "environment_id"]),
     )
-    expect(props(core, "start_session")).not.toEqual(
-      expect.arrayContaining(["connectors"]),
-    )
-    expect(
-      props({ ...core, limits: { extra_repos: 0 } }, "start_session"),
-    ).not.toContain("extra_repos")
+  })
+
+  it("accepts an argument that asks for nothing without its capability", async () => {
+    const h = fakeHarness()
+    const tools = sessionTools({
+      ...coreOf(h.backend),
+      limits: { extra_repos: 0 },
+    })
+    const start = { repo: "kaperkunde/pcp", task: "Fix it" }
+    const plain = await callSessionTool(tools, "start_session", {
+      ...start,
+      connectors: false,
+      extra_repos: [],
+    })
+    expect(plain.isError ?? false).toBe(false)
+    for (const asked of [
+      { connectors: true },
+      { extra_repos: ["kaperkunde/other"] },
+    ]) {
+      const r = await callSessionTool(tools, "start_session", {
+        ...start,
+        ...asked,
+      })
+      expect(r.isError).toBe(true)
+    }
   })
 
   it("hands priority and model to the backend, and the connectors default", async () => {

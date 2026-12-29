@@ -117,7 +117,9 @@ has no capability negotiation beyond `tools/list`, so there **tool presence
 is the capability signal**: a tool whose capability the provider lacks is not
 listed, and an argument a capability brings (`priority`, `model`,
 `connectors`) is not in the tool's input schema without it, so a strict
-client cannot even send it.
+client cannot even send it. The one exception is `connectors`, and
+`extra_repos` at a limit of 0: they stay, taking only what asks for nothing
+(`false`, an empty list).
 
 ### 1.2 Versioning
 
@@ -284,7 +286,7 @@ implement. A dotted capability (`compact.instructions`, `environments.create`,
 `usage.plan`) is a part of a larger one that a provider may lack while having
 the rest. A limit is not a capability: a provider that starts a session on
 one repository only sets `limits.extra_repos` to 0, and `start_session`
-then takes no `extra_repos`.
+then takes `extra_repos` only empty.
 
 Token figures (`token_usage`, `usage` in `get_session` and `session_status`)
 are counts of tokens in and out, per session and in total; `cost` is
@@ -396,12 +398,12 @@ table says what the code does).
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
 | `rename`               | `rename_session`                              |         ✓         |           –           |                ✓                 |
 | `models`               | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
-| `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           –           |                –                 |
+| `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, kaperkunde/claude-sessions-mcp): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
-- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_permission with a note, nothing to answer; environments are an operator's list, each bound to one repository and branch.
+- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
 - **Self-hosted (opencode)** (`self_hosted`, opencode serve (anomalyco/opencode), wrapped with this package): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script) and environments are workspace templates.
 
 <!-- provider-table:end -->
