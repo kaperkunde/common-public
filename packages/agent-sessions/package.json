@@ -1,0 +1,84 @@
+{
+  "name": "@kaperkunde/agent-sessions",
+  "version": "0.0.0",
+  "description": "Agent Sessions: one protocol for driving coding-agent sessions (Claude Code cloud, Codex, self-hosted), an extension of ACP. The types and schemas, the provider seam, the MCP tools, an HTTP API (OpenAPI 3.1) and an ACP door, and the conformance suite every provider runs.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kaperkunde/common-public.git",
+    "directory": "packages/agent-sessions"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "docs",
+    "openapi.yaml"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.mts",
+      "import": "./dist/mcp.mjs",
+      "default": "./dist/mcp.mjs"
+    },
+    "./http": {
+      "types": "./dist/http.d.mts",
+      "import": "./dist/http.mjs",
+      "default": "./dist/http.mjs"
+    },
+    "./acp": {
+      "types": "./dist/acp.d.mts",
+      "import": "./dist/acp.mjs",
+      "default": "./dist/acp.mjs"
+    },
+    "./conformance": {
+      "types": "./dist/conformance.d.mts",
+      "import": "./dist/conformance.mjs",
+      "default": "./dist/conformance.mjs"
+    },
+    "./openapi.yaml": "./openapi.yaml",
+    "./docs/agent-sessions.md": "./docs/agent-sessions.md"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "spec": "UPDATE_SPEC=1 vitest run --root ../.. packages/agent-sessions/src/spec"
+  },
+  "dependencies": {
+    "@kaperkunde/mcp": "workspace:^"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@modelcontextprotocol/server": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@redocly/openapi-core": "2.99.0",
+    "ajv": "8.21.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  capabilitiesOf,
+  OPERATIONS,
+  operationsFor,
+  providerInfo,
+} from "./capabilities"
+import { coreOf } from "./conformance/contract"
+import { fakeHarness } from "./conformance/fake"
+import { environmentSpec } from "./environment"
+import { BackendFailure, errorOf, markStarted, NotFound } from "./errors"
+import { PROVIDERS } from "./providers"
+import { holdsSecret, redact } from "./secrets"
+import { startSpec } from "./start"
+
+describe("capabilities", () => {
+  it("are read off the backend's members", () => {
+    const { backend } = fakeHarness()
+    expect(capabilitiesOf(coreOf(backend))).toEqual([])
+    expect(
+      capabilitiesOf({
+        ...coreOf(backend),
+        usage: { tokens: backend.usage!.tokens! },
+      }),
+    ).toEqual(["usage.tokens"])
+    expect(
+      capabilitiesOf({
+        ...coreOf(backend),
+        environments: { list: backend.environments!.list },
+      }),
+    ).toEqual(["environments"])
+  })
+
+  it("give each operation one HTTP route and one tool", () => {
+    const routes = OPERATIONS.map((o) => `${o.http.method} ${o.http.path}`)
+    expect(new Set(routes).size).toBe(routes.length)
+    expect(new Set(OPERATIONS.map((o) => o.tool)).size).toBe(OPERATIONS.length)
+    expect(operationsFor([]).every((o) => o.capability === null)).toBe(true)
+  })
+
+  it("are said by provider_info with the limits", () => {
+    const { backend } = fakeHarness()
+    expect(
+      providerInfo({ ...coreOf(backend), limits: { extra_repos: 0 } }),
+    ).toMatchObject({
+      provider: "fake",
+      capabilities: [],
+      limits: { extra_repos: 0, task_chars: 20000 },
+    })
+  })
+
+  it("of each known provider are known capabilities", () => {
+    const known = new Set(capabilitiesOf(fakeHarness().backend))
+    for (const p of PROVIDERS)
+      for (const c of p.capabilities) expect(known, p.kind).toContain(c)
+  })
+})
+
+describe("starts", () => {
+  it("are checked before anything is sent", () => {
+    const ok = { repo: "kaperkunde/pcp", task: " Fix it " }
+    expect(startSpec(ok)).toEqual({
+      repos: [{ repo: "kaperkunde/pcp", branch: "main" }],
+      task: "Fix it",
+      title: "Fix it",
+    })
+    expect(() => startSpec({ ...ok, task: " " })).toThrow(/task/)
+    expect(() => startSpec({ ...ok, repo: "not a repo" })).toThrow(/repo/)
+    expect(() => startSpec({ ...ok, branch: "-x" })).toThrow(/branch/)
+    expect(() => startSpec({ ...ok, model: "a b" })).toThrow(/model/)
+    expect(() => startSpec({ ...ok, environmentId: "x" })).toThrow(
+      /environment_id/,
+    )
+  })
+
+  it("take extra repositories without repeats, up to the provider's limit", () => {
+    const spec = startSpec({
+      repo: "kaperkunde/pcp",
+      task: "Go",
+      extraRepos: ["Kaperkunde/PCP", "kaperkunde/other", "kaperkunde/other"],
+    })
+    expect(spec.repos.map((r) => r.repo)).toEqual([
+      "kaperkunde/pcp",
+      "kaperkunde/other",
+    ])
+    expect(() =>
+      startSpec({
+        repo: "kaperkunde/pcp",
+        task: "Go",
+        extraRepos: ["kaperkunde/other"],
+        maxExtraRepos: 0,
+      }),
+    ).toThrow(expect.objectContaining({ code: "unsupported" }))
+  })
+})
+
+describe("environments", () => {
+  it("are refused with a secret in the setup script, or named Default", () => {
+    expect(() => environmentSpec({ name: "Default" })).toThrow(/Default/)
+    expect(() =>
+      environmentSpec({
+        name: "Build",
+        setupScript: `export TOKEN=ghp_${"a".repeat(36)}`,
+      }),
+    ).toThrow(/secret/)
+    expect(environmentSpec({ name: "Build" })).toMatchObject({ name: "Build" })
+  })
+})
+
+describe("secrets", () => {
+  it.each([
+    `sk-ant-oat01-${"a".repeat(40)}`,
+    `sk-proj-${"A1".repeat(20)}`,
+    `ghp_${"a".repeat(36)}`,
+    "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345",
+    "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----",
+  ])("are seen in %s", (text) => {
+    expect(holdsSecret(text)).toBe(true)
+    expect(redact(`before ${text} after`)).not.toContain(text.slice(-20))
+  })
+
+  it.each(["echo hello", "kaperkunde/pcp", "Fix the failing test in src/a.ts"])(
+    "are not seen in %s",
+    (text) => expect(holdsSecret(text)).toBe(false),
+  )
+})
+
+describe("errors", () => {
+  it("are answered with their code; a fault is not", () => {
+    expect(errorOf(new NotFound("No such session."))).toEqual({
+      code: "not_found",
+      message: "No such session.",
+    })
+    expect(errorOf(new Error("internals"))).toBeUndefined()
+  })
+
+  it("of a start that may have made a session say so first", () => {
+    expect(
+      errorOf(markStarted(new BackendFailure("It went quiet."), "s-1")),
+    ).toEqual({
+      code: "backend",
+      message:
+        "Session s-1 started (It went quiet.). Do not start it again: read it with session_status.",
+    })
+    expect(errorOf(markStarted(new Error("internals"), null))).toEqual({
+      code: "backend",
+      message:
+        "A session may have started (it failed after that). Do not start it again: look for it in list_sessions.",
+    })
+  })
+})
