@@ -1,0 +1,34 @@
+# @kaperkunde/agent-sessions
+
+## 0.1.0
+
+### Minor Changes
+
+- df167d8: New package: the Agent Sessions protocol v0, an extension of ACP under the
+  `gg.pcp` namespace for driving coding-agent sessions of any provider (Claude
+  Code cloud, Codex cloud, self-hosted). It holds the spec
+  (`docs/agent-sessions.md`), the HTTP API (`openapi.yaml`), the types and zod
+  schemas, the `SessionBackend` seam with a member per capability, three
+  doors (`./mcp` `createSessionsMcpServer`, `./http` `createHttpHandler`,
+  `./acp` `serveAcpStdio`) and the conformance suite (`./conformance`).
+
+  A new package: publishing it needs `pnpm release:new @kaperkunde/agent-sessions`
+  first (npm's trusted publishing for a new name).
+
+### Patch Changes
+
+- a932b6c: Adds the `compact.instructions` capability: `compact_session` takes
+  `instructions` only from a provider whose compaction does
+  (`compaction.instructions`, true unless false). The `priority` values are
+  spelled out (later queues, next steers, now interrupts and goes on), and the
+  self-hosted profile matches what opencode serves.
+- 6949eb5: `start_session` accepts `connectors: false` and an empty `extra_repos` from
+  providers without them, as rule 6 says (they were refused as unknown
+  arguments). An environment id may start with a digit. The `codex_cloud`
+  profile has `signin`.
+- daca92c: The self-hosted (opencode) profile adds `commands` (run_command: /compact,
+  /model, /init, /review) and `environments.create` (create_environment makes a
+  workspace template: setup script and toolchain, no network rules), as
+  kaperkunde/opencode-sessions-mcp serves them.
+- Updated dependencies [711ea04]
+  - @kaperkunde/mcp@0.7.0

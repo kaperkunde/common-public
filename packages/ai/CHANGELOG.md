@@ -1,5 +1,13 @@
 # @kaperkunde/ai
 
+## 0.3.1
+
+### Patch Changes
+
+- bc45802: `createFakeLlm` from `./testing` sends `connection: close` with every answer: replies, streams, errors and the model list. Each request gets a connection of its own, so a test that blocks the thread needs no retry around `fetch`. The options and the scripted behaviour stay as they are.
+- Updated dependencies [711ea04]
+  - @kaperkunde/mcp@0.7.0
+
 ## 0.3.0
 
 ### Minor Changes
