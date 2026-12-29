@@ -452,3 +452,11 @@ export type Limits = {
   message_chars: number
   extra_repos: number
 }
+
+/** What came of asking for running work to be moved to the background. */
+export type Backgrounded = {
+  /** Whether the session acknowledged it in time. */
+  acknowledged: boolean
+  /** Whether anything was moved; null when the provider cannot tell. */
+  moved: boolean | null
+}

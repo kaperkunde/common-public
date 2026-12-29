@@ -1,4 +1,5 @@
 import type {
+  Backgrounded,
   Environment,
   EnvironmentSpec,
   Limits,
@@ -85,6 +86,12 @@ export interface SessionBackend {
   priority?: true
   /** `connectors`: start takes `connectors`; `default` is when it is left out. */
   connectors?: { default: boolean }
+  /**
+   * `background`: moves what the session waits on (commands, subagents) to
+   * the background. It keeps running, and the turn goes on; nothing is ever
+   * stopped for it. With nothing to move it changes nothing.
+   */
+  background?: { move(id: string): Promise<Backgrounded> }
   /** `archive`. */
   archive?: {
     /** Archives it: true, or false when it already was. */

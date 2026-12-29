@@ -155,6 +155,7 @@ export function sessionTools(
   const caps = new Set(capabilitiesOf(backend))
   const requireSession = (value: string) => backend.sessionId(value)
   const {
+    background,
     prompts,
     sideQuestions,
     compaction,
@@ -582,6 +583,37 @@ export function sessionTools(
         return ok({ sent: true, acknowledged: await backend.interrupt(id) })
       },
     }),
+
+    background_work: background
+      ? defineTool({
+          name: "background_work",
+          title: `Move a ${name} session's running work to the background`,
+          description: described(
+            "background_work",
+            `Move what a ${name} session is waiting on (a long command, a subagent) to the background, as Ctrl+B does in a terminal: it keeps running, nothing is stopped or lost, and the session goes on with its turn, so it reads a message sent to it sooner. Send the message first (send_message), then call this when the session is still busy. With nothing to move it changes nothing. Some calls cannot be moved, such as one to an MCP server; the message then waits for that call's end.`,
+          ),
+          input: z.object({ session_id: SessionId }),
+          output: z.object({
+            sent: z.boolean().describe("Whether the request went in."),
+            acknowledged: z
+              .boolean()
+              .describe(
+                "Whether the session acknowledged it in time; false is not a refusal (read session_status).",
+              ),
+            moved: z
+              .boolean()
+              .nullable()
+              .describe(
+                "Whether anything was moved; null when the provider cannot tell.",
+              ),
+          }),
+          annotations: annotations("background_work"),
+          async run(args) {
+            const id = requireSession(args.session_id)
+            return ok({ sent: true, ...(await background.move(id)) })
+          },
+        })
+      : undefined,
 
     answer_permission:
       prompts && caps.has("prompts")

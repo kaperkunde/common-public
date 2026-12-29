@@ -16,6 +16,8 @@ security:
 tags:
   - name: core
     description: What every provider serves.
+  - name: background
+    description: Needs the background capability.
   - name: prompts
     description: Needs the prompts capability.
   - name: questions
@@ -98,6 +100,7 @@ paths:
                         - signin
                         - priority
                         - connectors
+                        - background
                     description: What it can do beyond the core; a tool needing another is not served.
                   limits:
                     type: object
@@ -1386,6 +1389,65 @@ paths:
                 required:
                   - sent
                   - acknowledged
+                additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "501":
+          $ref: "#/components/responses/Error501"
+        "502":
+          $ref: "#/components/responses/Error502"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /sessions/{session_id}/background:
+    post:
+      operationId: background_work
+      summary: Move a coding agent session's running work to the background
+      description: "Move what a coding agent session is waiting on (a long command, a subagent) to the background, as Ctrl+B does in a terminal: it keeps running, nothing is stopped or lost, and the session goes on with its turn, so it reads a message sent to it sooner. Send the message first (send_message), then call this when the session is still busy. With nothing to move it changes nothing. Some calls cannot be moved, such as one to an MCP server; the message then waits for that call's end."
+      tags:
+        - background
+      x-tier: write
+      x-capability: background
+      x-acp-method: _gg.pcp/sessions/background
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          description: "The session's id, as list_sessions or start_session gave it (opaque: pass it as it is)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: "The operation's answer: the MCP tool's structured answer."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent:
+                    type: boolean
+                    description: Whether the request went in.
+                  acknowledged:
+                    type: boolean
+                    description: Whether the session acknowledged it in time; false is not a refusal (read session_status).
+                  moved:
+                    description: Whether anything was moved; null when the provider cannot tell.
+                    type:
+                      - boolean
+                      - "null"
+                required:
+                  - sent
+                  - acknowledged
+                  - moved
                 additionalProperties: false
         "400":
           $ref: "#/components/responses/Error400"

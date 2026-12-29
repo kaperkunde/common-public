@@ -48,6 +48,7 @@ export const CAPABILITIES = [
   "signin",
   "priority",
   "connectors",
+  "background",
 ] as const
 export type Capability = (typeof CAPABILITIES)[number]
 
@@ -81,6 +82,8 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
     "A message can say when a busy session takes it (send_message priority: later queues it, next steers the current turn, now interrupts and goes on with it).",
   connectors:
     "A session can be given the owner's connectors, such as PCP (start_session connectors).",
+  background:
+    "The work a session waits on can be moved to the background, where it goes on, so that a waiting message is taken up sooner (background_work).",
 }
 
 export type Tier = "read" | "write" | "destructive"
@@ -153,6 +156,15 @@ export const OPERATIONS = [
     capability: null,
     acp: "session/cancel",
     http: { method: "post", path: "/sessions/{session_id}/interrupt" },
+  },
+  {
+    tool: "background_work",
+    tier: "write",
+    capability: "background",
+    acp: ext("sessions/background"),
+    acpNote:
+      "ACP has no such method; what then runs is the background work of its v2 Background Work RFD",
+    http: { method: "post", path: "/sessions/{session_id}/background" },
   },
   {
     tool: "answer_permission",
@@ -336,6 +348,7 @@ export function capabilitiesOf(backend: SessionBackend): Capability[] {
     signin: !!backend.signin,
     priority: !!backend.priority,
     connectors: !!backend.connectors,
+    background: !!backend.background,
   }
   return CAPABILITIES.filter((c) => has[c])
 }
