@@ -1,0 +1,85 @@
+import type { Capability } from "./capabilities"
+
+/**
+ * The providers this protocol has, each with the capabilities it serves.
+ * The spec's differences table is made from this list
+ * (scripts/provider-table.ts), and a provider's own test checks its
+ * backend against its entry (conformance's describeProfile), so the table
+ * stays what the providers do.
+ */
+export type ProviderProfile = {
+  kind: string
+  name: string
+  /** live: released and checked against this entry; planned: being built. */
+  status: "live" | "planned"
+  /** Where it is built. */
+  source: string
+  capabilities: readonly Capability[]
+  /** What it does differently from the spec's core, in a few words. */
+  gaps: readonly string[]
+}
+
+export const PROVIDERS: readonly ProviderProfile[] = [
+  {
+    kind: "claude_code_cloud",
+    name: "Claude Code cloud",
+    status: "live",
+    source: "kaperkunde/claude-sessions-mcp",
+    capabilities: [
+      "prompts",
+      "questions",
+      "btw",
+      "compact",
+      "commands",
+      "repos.add",
+      "environments",
+      "environments.create",
+      "usage.plan",
+      "archive",
+      "rename",
+      "signin",
+      "priority",
+      "connectors",
+    ],
+    gaps: [
+      "no model choice (model is read-only; /model through run_command)",
+      "usage in plan percent, never tokens",
+    ],
+  },
+  {
+    kind: "codex_cloud",
+    name: "Codex cloud",
+    status: "planned",
+    source: "kaperkunde/openai-sessions-mcp",
+    capabilities: ["environments"],
+    gaps: [
+      "interrupt_session answers acknowledged: false (Codex cloud cannot cancel)",
+      "native prompts end the turn: state needs_permission with a note, nothing to answer",
+      "environments are an operator's list, each bound to one repository and branch",
+    ],
+  },
+  {
+    kind: "self_hosted",
+    name: "Self-hosted (opencode)",
+    status: "planned",
+    source: "opencode serve (anomalyco/opencode), wrapped with this package",
+    capabilities: [
+      "prompts",
+      "questions",
+      "btw",
+      "compact",
+      "commands",
+      "repos.add",
+      "environments",
+      "usage.tokens",
+      "archive",
+      "rename",
+      "models",
+      "priority",
+    ],
+    gaps: [
+      "no sign-in: the gateway's key is a secret PCP hands the service",
+      "no plan usage; a configured budget shows as token_usage's budget",
+    ],
+  },
+]

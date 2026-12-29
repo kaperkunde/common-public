@@ -1,0 +1,179 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
+import { catalogueProblems } from "@kaperkunde/mcp/testing"
+import { describe, expect, it } from "vitest"
+
+import type { SessionBackend } from "../backend"
+import { OPERATIONS } from "../capabilities"
+import { coreOf } from "../conformance/contract"
+import { fakeHarness } from "../conformance/fake"
+import { NotFound, SignedOut, Unsupported } from "../errors"
+import {
+  callSessionTool,
+  createSessionsMcpServer,
+  SESSION_META_KEYS,
+} from "./server"
+import { sessionTools } from "./tools"
+
+const code = (r: { _meta?: Record<string, unknown> }) =>
+  (r._meta?.[SESSION_META_KEYS.error] as { code: string } | undefined)?.code
+const text = (r: { content: unknown[] }) =>
+  (r.content[0] as { text: string }).text
+
+describe("sessionTools", () => {
+  it("serves every operation for a backend with every capability", () => {
+    const names = sessionTools(fakeHarness().backend).map((t) => t.name)
+    expect(names).toEqual(OPERATIONS.map((o) => o.tool))
+  })
+
+  it("publishes closed, described input schemas", () => {
+    const tools = sessionTools(fakeHarness().backend).map((t) => ({
+      name: t.name,
+      title: t.title,
+      description: t.description,
+      annotations: t.annotations,
+      inputSchema: () => t.inputSchema(),
+      outputSchema: () => t.outputSchema(),
+    }))
+    expect(catalogueProblems(tools)).toEqual([])
+  })
+
+  it("offers priority, model and connectors only with their capability", () => {
+    const props = (b: SessionBackend, tool: string) =>
+      Object.keys(
+        (sessionTools(b)
+          .find((t) => t.name === tool)!
+          .inputSchema().properties ?? {}) as object,
+      )
+    const full = fakeHarness().backend
+    const core = coreOf(full)
+    expect(props(full, "send_message")).toEqual(
+      expect.arrayContaining(["priority", "model"]),
+    )
+    expect(props(core, "send_message")).not.toContain("priority")
+    expect(props(core, "send_message")).not.toContain("model")
+    expect(props(full, "start_session")).toEqual(
+      expect.arrayContaining(["connectors", "model", "environment_id"]),
+    )
+    expect(props(core, "start_session")).not.toEqual(
+      expect.arrayContaining(["connectors"]),
+    )
+    expect(
+      props({ ...core, limits: { extra_repos: 0 } }, "start_session"),
+    ).not.toContain("extra_repos")
+  })
+
+  it("hands priority and model to the backend, and the connectors default", async () => {
+    const h = fakeHarness()
+    const tools = sessionTools(h.backend)
+    const id = h.addSession()
+    await callSessionTool(tools, "send_message", {
+      session_id: id,
+      message: "go",
+      priority: "later",
+      model: "m-2",
+      interrupt_first: true,
+    })
+    expect(h.sent(id)).toEqual([
+      { message: "go", priority: "later", model: "m-2" },
+    ])
+    expect(h.interrupts(id)).toBe(1)
+    const started = await callSessionTool(tools, "start_session", {
+      repo: "kaperkunde/pcp",
+      task: "Fix it",
+    })
+    expect(started.structuredContent).toMatchObject({ connectors: [] })
+    const withPcp = await callSessionTool(tools, "start_session", {
+      repo: "kaperkunde/pcp",
+      task: "Fix it",
+      connectors: true,
+      model: "m-2",
+    })
+    expect(withPcp.structuredContent).toMatchObject({ connectors: ["PCP"] })
+  })
+
+  it("answers each error with its code, and a fault without its words", async () => {
+    const h = fakeHarness()
+    const failing = (error: Error): SessionBackend => ({
+      ...h.backend,
+      status: async () => {
+        throw error
+      },
+    })
+    const cases: [Error, string][] = [
+      [new NotFound("No such session."), "not_found"],
+      [new Unsupported("Cannot.", "btw"), "unsupported"],
+      [new SignedOut("Sign in first."), "signed_out"],
+      [new Error("secret internals"), "internal"],
+    ]
+    for (const [error, expected] of cases) {
+      const r = await callSessionTool(
+        sessionTools(failing(error)),
+        "session_status",
+        { session_id: "fake-1" },
+        { report: () => {} },
+      )
+      expect(r.isError).toBe(true)
+      expect(code(r)).toBe(expected)
+      if (expected === "internal") expect(text(r)).not.toMatch(/secret/)
+      else expect(text(r)).toBe(error.message)
+    }
+  })
+
+  it("refuses an answer that leaves a field out", async () => {
+    const h = fakeHarness()
+    const id = h.addSession()
+    const broken: SessionBackend = {
+      ...h.backend,
+      async get(sid) {
+        const { session, waiting } = await h.backend.get(sid)
+        const { url: _url, ...rest } = session
+        return { session: rest as typeof session, waiting }
+      },
+    }
+    const reported: unknown[] = []
+    const r = await callSessionTool(
+      sessionTools(broken),
+      "get_session",
+      { session_id: id },
+      { report: (e) => reported.push(e) },
+    )
+    expect(code(r)).toBe("internal")
+    expect(reported).toEqual([
+      expect.objectContaining({ kind: "output_mismatch" }),
+    ])
+  })
+
+  it("adds the backend's own note to a description", () => {
+    const start = sessionTools(fakeHarness().backend).find(
+      (t) => t.name === "start_session",
+    )!
+    expect(start.description).toMatch(/The fake starts sessions in memory\.$/)
+  })
+})
+
+describe("createSessionsMcpServer", () => {
+  it("serves the tools to a client", async () => {
+    const h = fakeHarness()
+    const server = createSessionsMcpServer(coreOf(h.backend))
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverSide)
+    const client = new Client({ name: "test", version: "1.0.0" })
+    await client.connect(clientSide)
+    const { tools } = await client.listTools()
+    expect(tools.map((t) => t.name)).toEqual([
+      "provider_info",
+      "list_sessions",
+      "get_session",
+      "session_status",
+      "start_session",
+      "send_message",
+      "interrupt_session",
+    ])
+    const info = await client.callTool({ name: "provider_info", arguments: {} })
+    expect(info.structuredContent).toMatchObject({
+      protocol: "agent-sessions/0",
+      capabilities: [],
+    })
+    await client.close()
+  })
+})
