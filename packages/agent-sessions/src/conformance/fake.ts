@@ -66,6 +66,9 @@ type FakeSession = {
   items: Item[]
   pending?: Pending
   compacted?: Compaction
+  /** The command its turn waits on, and those that run in the background. */
+  foreground?: string
+  background: string[]
   model: string
   /** What send got, oldest first: the message and its options. */
   sent: { message: string; priority?: string; model?: string }[]
@@ -77,6 +80,10 @@ export type FakeHarness = Harness & {
   sent(id: string): FakeSession["sent"]
   /** How often a session was interrupted. */
   interrupts(id: string): number
+  /** The session's turn waits on a command. */
+  runs(id: string, command: string): void
+  /** What it waits on, and what runs in the background. */
+  running(id: string): { foreground: string | null; background: string[] }
 }
 
 export function fakeHarness(): FakeHarness {
@@ -93,6 +100,7 @@ export function fakeHarness(): FakeHarness {
       repos,
       archived: false,
       items: [],
+      background: [],
       model,
       sent: [],
       interrupts: 0,
@@ -300,6 +308,15 @@ export function fakeHarness(): FakeHarness {
         }
       },
     },
+    background: {
+      async move(id) {
+        const s = get(id)
+        const moved = s.foreground !== undefined
+        if (s.foreground !== undefined) s.background.push(s.foreground)
+        delete s.foreground
+        return { acknowledged: true, moved }
+      },
+    },
     compaction: {
       async compact(id) {
         get(id).compacted = { seq: ++seq, at: "2026-12-01T09:00:00Z" }
@@ -432,5 +449,12 @@ export function fakeHarness(): FakeHarness {
     answers: () => sent,
     sent: (id) => get(id).sent,
     interrupts: (id) => get(id).interrupts,
+    runs(id, command) {
+      get(id).foreground = command
+    },
+    running(id) {
+      const { foreground, background } = get(id)
+      return { foreground: foreground ?? null, background }
+    },
   }
 }

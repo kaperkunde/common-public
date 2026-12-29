@@ -46,6 +46,7 @@ const MEMBERS: Record<Capability, (keyof SessionBackend)[]> = {
   signin: ["signin"],
   priority: ["priority"],
   connectors: ["connectors"],
+  background: ["background"],
 }
 
 /** The core of a backend alone: its required members, bound to it. */
@@ -418,6 +419,14 @@ export function describeBackend(name: string, harness: () => Harness) {
         expect(await ok("compact_session", { session_id: id })).toMatchObject({
           sent: true,
         })
+      if (caps.has("background")) {
+        const answer = await ok("background_work", { session_id: id })
+        expect(answer).toMatchObject({
+          sent: true,
+          acknowledged: expect.any(Boolean),
+        })
+        expect([true, false, null]).toContain(answer.moved)
+      }
       if (caps.has("commands"))
         expect(
           await ok("run_command", { session_id: id, command: "/model x" }),

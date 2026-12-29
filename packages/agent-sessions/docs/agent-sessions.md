@@ -194,6 +194,7 @@ structured answer.
 | `start_session`      | write       | core                  | `session/new`: then session/prompt with the task; repo, branch, extra_repos, title, environment_id, connectors, model in _meta["gg.pcp/agent_sessions"] of session/new       | `POST /sessions`                                         |
 | `send_message`       | write       | core                  | `session/prompt`: priority and model in _meta["gg.pcp/agent_sessions"]; interrupt_first is session/cancel first                                                              | `POST /sessions/{session_id}/messages`                   |
 | `interrupt_session`  | write       | core                  | `session/cancel`                                                                                                                                                             | `POST /sessions/{session_id}/interrupt`                  |
+| `background_work`    | write       | `background`          | `_gg.pcp/sessions/background`: ACP has no such method; what then runs is the background work of its v2 Background Work RFD                                                   | `POST /sessions/{session_id}/background`                 |
 | `answer_permission`  | write       | `prompts`             | `_gg.pcp/sessions/answer_permission`: inside a prompt turn the ACP door asks the client with session/request_permission instead (allow_once or reject_once, never an always) | `POST /sessions/{session_id}/permissions/{request_id}`   |
 | `answer_question`    | write       | `questions`           | `_gg.pcp/sessions/answer_question`: elicitation/create (form) inside a prompt turn is planned                                                                                | `POST /sessions/{session_id}/questions/{request_id}`     |
 | `ask_session`        | read        | `btw`                 | `_gg.pcp/sessions/ask`                                                                                                                                                       | `POST /sessions/{session_id}/side-questions`             |
@@ -229,6 +230,7 @@ operation). In short:
 | `_gg.pcp/sessions/answer_question`   | `session_id`, `request_id`, `answers[]`, `decline?`                        | `{sent, declined, answers[]}`                                                                                                      |
 | `_gg.pcp/sessions/ask`               | `session_id`, `question`, `timeout_seconds`                                | `{answered, answer?, request_id, waited_seconds, taken_up, needs_wake, note}`                                                      |
 | `_gg.pcp/sessions/side_answer`       | `session_id`, `request_id`, `timeout_seconds`                              | as `_gg.pcp/sessions/ask`                                                                                                          |
+| `_gg.pcp/sessions/background`        | `session_id`                                                               | `{sent, acknowledged, moved}`                                                                                                      |
 | `_gg.pcp/sessions/compact`           | `session_id`, `instructions?`                                              | `{sent, command, compacted}`                                                                                                       |
 | `_gg.pcp/sessions/add_repos`         | `session_id`, `repos[]`                                                    | `{requested, already_attached, note}`                                                                                              |
 | `_gg.pcp/sessions/archive`           | `session_id`                                                               | `{archived, already}`                                                                                                              |
@@ -279,6 +281,7 @@ the arguments it brings are not taken.
 | `signin`               | The owner signs the provider in from PCP's page (never through an assistant).                                                                                                                      |
 | `priority`             | `send_message` takes `priority` for a busy session: `later` queues the message for after the turn, `next` steers the current turn with it, `now` interrupts the turn and goes on with the message. |
 | `connectors`           | `start_session` takes `connectors`: whether the session gets the owner's MCP servers (PCP).                                                                                                        |
+| `background`           | The work a session waits on can be moved to the background (`background_work`): it keeps running, and the session goes on with its turn.                                                           |
 
 In code each capability is an optional member of `SessionBackend`
 (`capabilitiesOf` reads them), so a provider cannot claim one it does not
@@ -353,7 +356,15 @@ checks the ones a backend can break.
    for nothing (`connectors: false`, an empty `extra_repos`) is accepted.
 7. **Interrupt is honest.** A provider that cannot stop a turn answers
    `acknowledged: false` with the reason in the session's note, never `true`.
-8. **Signed out says so.** When the provider is signed out, or its model
+8. **Moving to the background stops nothing.** `background_work` never
+   cancels, pauses or restarts what runs, so a provider that can only do that
+   does not have `background`. It is a call any client may make, most often
+   after a `send_message` to a session that is busy; the message is then read
+   as the turn goes on. With nothing to move it changes nothing, so a client
+   need not know what the session runs. `moved` is what the provider saw:
+   `null` when it cannot tell. A client that finds no `background` sends its
+   message and waits, never `interrupt_first` in its place.
+9. **Signed out says so.** When the provider is signed out, or its model
    gateway refuses its key, every operation answers code `signed_out` in one
    line; a provider with a sign-in has `signin`.
 
@@ -401,10 +412,11 @@ table says what the code does).
 | `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
+| `background`           | `background_work`                             |         ✓         |           –           |                ✓                 |
 
-- **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
-- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
-- **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
+- **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens; background_work moves commands and subagents, never a waiting MCP call; moved is true or null.
+- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); no background_work: Codex cloud takes nothing from outside while it runs; native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
+- **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; background_work cannot tell whether anything was moved (moved: null); start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
 
 <!-- provider-table:end -->
 

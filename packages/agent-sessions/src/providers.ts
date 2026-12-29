@@ -41,10 +41,12 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "signin",
       "priority",
       "connectors",
+      "background",
     ],
     gaps: [
       "no model choice (model is read-only; /model through run_command)",
       "usage in plan percent, never tokens",
+      "background_work moves commands and subagents, never a waiting MCP call; moved is true or null",
     ],
   },
   {
@@ -55,6 +57,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     capabilities: ["environments", "signin"],
     gaps: [
       "interrupt_session answers acknowledged: false (Codex cloud cannot cancel)",
+      "no background_work: Codex cloud takes nothing from outside while it runs",
       "native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer",
       "environments are an operator's list, each bound to one repository and branch",
       "one repository per session (extra_repos limit 0) and no connectors",
@@ -80,12 +83,14 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "rename",
       "models",
       "priority",
+      "background",
     ],
     gaps: [
       "no sign-in: the gateway's key is a secret PCP hands the service",
       "no plan usage; a configured budget shows as token_usage's budget",
       "one repository per session (extra_repos limit 0, no repos.add) and no connectors",
       "compact takes no instructions",
+      "background_work cannot tell whether anything was moved (moved: null)",
       "start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules",
     ],
   },

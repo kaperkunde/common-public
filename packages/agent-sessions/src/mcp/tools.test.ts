@@ -197,6 +197,43 @@ describe("createSessionsMcpServer", () => {
   })
 })
 
+describe("background_work", () => {
+  const run = (backend: SessionBackend, id: string) =>
+    callSessionTool(sessionTools(backend), "background_work", {
+      session_id: id,
+    })
+
+  it("moves what a session waits on, and stops nothing", async () => {
+    const h = fakeHarness()
+    const id = h.addSession()
+    h.runs(id, "sleep 60")
+    expect(await run(h.backend, id)).toMatchObject({
+      structuredContent: { sent: true, acknowledged: true, moved: true },
+    })
+    expect(h.running(id)).toEqual({
+      foreground: null,
+      background: ["sleep 60"],
+    })
+    expect(h.interrupts(id)).toBe(0)
+  })
+
+  it("changes nothing when there is nothing to move", async () => {
+    const h = fakeHarness()
+    const id = h.addSession()
+    expect(await run(h.backend, id)).toMatchObject({
+      structuredContent: { moved: false },
+    })
+    expect(h.running(id)).toEqual({ foreground: null, background: [] })
+  })
+
+  it("is not there for a provider without the capability", async () => {
+    const { background: _, ...without } = fakeHarness().backend
+    expect(sessionTools(without).map((t) => t.name)).not.toContain(
+      "background_work",
+    )
+  })
+})
+
 describe("compact.instructions", () => {
   it("brings compact_session's instructions argument", () => {
     const { backend } = fakeHarness()
