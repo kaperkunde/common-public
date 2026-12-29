@@ -150,4 +150,34 @@ describe("createFakeLlm", () => {
     })
     expect(res.status).toBe(200)
   })
+
+  it("closes the connection after every kind of answer", async () => {
+    llm = await createFakeLlm({
+      failFirst: { count: 1, status: 503 },
+      failAfter: { after: 2, mode: "status" },
+    })
+    const answers = [
+      await chat({ messages: [] }, llm.baseURL), // failFirst
+      await chat({ messages: [] }, llm.baseURL),
+      await chat({ stream: true, messages: [] }, llm.baseURL),
+      await chat({ messages: [] }, llm.baseURL), // failAfter
+      await fetch(`${llm.baseURL}/models`),
+      await fetch(`${llm.baseURL}/nope`),
+    ]
+    expect(answers.map((a) => a.status)).toEqual([503, 200, 200, 500, 200, 404])
+    expect(answers.map((a) => a.headers.get("connection"))).toEqual(
+      answers.map(() => "close"),
+    )
+    await Promise.all(answers.map((a) => a.text()))
+  })
+
+  it("answers the next request after the thread was blocked", async () => {
+    llm = await createFakeLlm()
+    await (await chat({ messages: [] }, llm.baseURL)).text()
+    // Lets the client put an idle connection back in its pool.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    // Longer than Node's keep-alive timeout of 5 seconds.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500)
+    expect((await chat({ messages: [] }, llm.baseURL)).status).toBe(200)
+  }, 15_000)
 })

@@ -176,6 +176,9 @@ export const createFakeLlm = async (
         }
 
   const server: Server = createServer((req, res) => {
+    // One connection per request: an idle one would time out while a test
+    // blocks the thread, before the client can see that it did.
+    res.setHeader("connection", "close")
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json" })
       res.end(JSON.stringify(body))
