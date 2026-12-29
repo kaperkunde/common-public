@@ -65,13 +65,16 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     kind: "self_hosted",
     name: "Self-hosted (opencode)",
     status: "planned",
-    source: "opencode serve (anomalyco/opencode), wrapped with this package",
+    source:
+      "kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)",
     capabilities: [
       "prompts",
       "questions",
       "btw",
       "compact",
+      "commands",
       "environments",
+      "environments.create",
       "usage.tokens",
       "archive",
       "rename",
@@ -83,7 +86,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "no plan usage; a configured budget shows as token_usage's budget",
       "one repository per session (extra_repos limit 0, no repos.add) and no connectors",
       "compact takes no instructions",
-      "start_session is emulated (clone, worktree, setup script) and environments are workspace templates",
+      "start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules",
     ],
   },
 ]

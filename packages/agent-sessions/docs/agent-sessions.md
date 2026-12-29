@@ -389,10 +389,10 @@ table says what the code does).
 | `btw`                  | `ask_session`, `get_answer`                   |         ✓         |           –           |                ✓                 |
 | `compact`              | `compact_session`                             |         ✓         |           –           |                ✓                 |
 | `compact.instructions` | `compact_session.instructions`                |         ✓         |           –           |                –                 |
-| `commands`             | `run_command`                                 |         ✓         |           –           |                –                 |
+| `commands`             | `run_command`                                 |         ✓         |           –           |                ✓                 |
 | `repos.add`            | `add_session_repos`                           |         ✓         |           –           |                –                 |
 | `environments`         | `list_environments`                           |         ✓         |           ✓           |                ✓                 |
-| `environments.create`  | `create_environment`                          |         ✓         |           –           |                –                 |
+| `environments.create`  | `create_environment`                          |         ✓         |           –           |                ✓                 |
 | `usage.plan`           | `plan_usage`                                  |         ✓         |           –           |                –                 |
 | `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
@@ -404,7 +404,7 @@ table says what the code does).
 
 - **Claude Code cloud** (`claude_code_cloud`, kaperkunde/claude-sessions-mcp): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
 - **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
-- **Self-hosted (opencode)** (`self_hosted`, opencode serve (anomalyco/opencode), wrapped with this package): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script) and environments are workspace templates.
+- **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
 
 <!-- provider-table:end -->
 
