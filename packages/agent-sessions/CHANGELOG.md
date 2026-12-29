@@ -1,5 +1,12 @@
 # @kaperkunde/agent-sessions
 
+## 0.1.1
+
+### Patch Changes
+
+- cc2c01e: The docs and `PROVIDERS` no longer name a repository for the `claude_code_cloud`
+  provider: its `source` reads "not published". The provider kind stays.
+
 ## 0.1.0
 
 ### Minor Changes
