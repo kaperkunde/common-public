@@ -70,6 +70,17 @@ export {
   type ToolErrorCode,
 } from "./outcome"
 export {
+  holdsPcpPlaceholder,
+  isKeptResultHandle,
+  isSecretHandle,
+  KEPT_RESULT_PLACEHOLDER,
+  keptText,
+  secretPlaceholder,
+  secretText,
+  type KeptResultHandle,
+  type SecretHandle,
+} from "./pcp-placeholders"
+export {
   ARGUMENTS_DID_NOT_FIT,
   fitForClients,
   ownerLinkIn,
