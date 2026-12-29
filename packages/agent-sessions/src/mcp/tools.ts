@@ -811,17 +811,21 @@ export function sessionTools(
           title: `Compact a ${name} session's context`,
           description: described(
             "compact_session",
-            `Compact a ${name} session: summarise its conversation so far to free up context, as /compact does. Its earlier turns are replaced by a summary, so run it only when the owner asked. A busy session compacts after its current turn. Say what to keep in instructions.`,
+            `Compact a ${name} session: summarise its conversation so far to free up context, as /compact does. Its earlier turns are replaced by a summary, so run it only when the owner asked. A busy session compacts after its current turn.${compaction?.instructions === false ? "" : " Say what to keep in instructions."}`,
           ),
           input: z.object({
             session_id: SessionId,
-            instructions: z
-              .string()
-              .max(2000)
-              .optional()
-              .describe(
-                "What the summary should keep or stress, up to 2000 characters. Left out: the default summary.",
-              ),
+            ...(compaction?.instructions === false
+              ? {}
+              : {
+                  instructions: z
+                    .string()
+                    .max(2000)
+                    .optional()
+                    .describe(
+                      "What the summary should keep or stress, up to 2000 characters. Left out: the default summary.",
+                    ),
+                }),
           }),
           output: z.object({
             sent: z.boolean().describe("Whether the compaction was asked for."),
@@ -837,7 +841,7 @@ export function sessionTools(
             const id = requireSession(args.session_id)
             const { command, compacted } = await compaction.compact(
               id,
-              args.instructions?.trim() ?? "",
+              (args as { instructions?: string }).instructions?.trim() ?? "",
             )
             return ok({ sent: true, command, compacted })
           },

@@ -100,6 +100,8 @@ export interface SessionBackend {
   }
   /** `compact`. */
   compaction?: {
+    /** Whether compact takes instructions (`compact.instructions`); true unless false. */
+    instructions?: boolean
     compact(
       id: string,
       instructions: string,

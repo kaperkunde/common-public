@@ -30,6 +30,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "questions",
       "btw",
       "compact",
+      "compact.instructions",
       "commands",
       "repos.add",
       "environments",
@@ -68,8 +69,6 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "questions",
       "btw",
       "compact",
-      "commands",
-      "repos.add",
       "environments",
       "usage.tokens",
       "archive",
@@ -80,6 +79,9 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     gaps: [
       "no sign-in: the gateway's key is a secret PCP hands the service",
       "no plan usage; a configured budget shows as token_usage's budget",
+      "one repository per session (extra_repos limit 0, no repos.add) and no connectors",
+      "compact takes no instructions",
+      "start_session is emulated (clone, worktree, setup script) and environments are workspace templates",
     ],
   },
 ]

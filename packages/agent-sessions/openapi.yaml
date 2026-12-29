@@ -85,6 +85,7 @@ paths:
                         - questions
                         - btw
                         - compact
+                        - compact.instructions
                         - commands
                         - repos.add
                         - environments

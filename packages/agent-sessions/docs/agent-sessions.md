@@ -258,28 +258,38 @@ capability object). Without it, the operations that need it are not served
 (MCP: not listed; HTTP: 501 with code `unsupported`; ACP: `-32601`), and
 the arguments it brings are not taken.
 
-| Capability            | Means                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `prompts`             | Permission prompts are shown (`pending_permission`) and answered (`answer_permission`).     |
-| `questions`           | Questions to the owner are shown (`pending_question`, state `needs_answer`) and answered.   |
-| `btw`                 | Side questions answered from the session's context, nothing added to its conversation.      |
-| `compact`             | The session's context can be compacted on request.                                          |
-| `commands`            | Slash commands run in the session; `provider_info.commands` lists the ones it knows.        |
-| `repos.add`           | Repositories can be attached to a running session.                                          |
-| `environments`        | Environments to start sessions in are listed; `start_session` takes `environment_id`.       |
-| `environments.create` | Environments can be made, by name, never changed.                                           |
-| `usage.plan`          | Plan or budget usage in percent of windows, with reset times.                               |
-| `usage.tokens`        | Usage in tokens, and in money where prices are known.                                       |
-| `archive`             | Sessions are archived and brought back.                                                     |
-| `rename`              | Sessions can be renamed.                                                                    |
-| `models`              | Models are listed; `start_session` and `send_message` take `model`.                         |
-| `signin`              | The owner signs the provider in from PCP's page (never through an assistant).               |
-| `priority`            | `send_message` takes `priority`: `now`, `next` or `later`, for a busy session.              |
-| `connectors`          | `start_session` takes `connectors`: whether the session gets the owner's MCP servers (PCP). |
+| Capability             | Means                                                                                                                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompts`              | Permission prompts are shown (`pending_permission`) and answered (`answer_permission`).                                                                                                            |
+| `questions`            | Questions to the owner are shown (`pending_question`, state `needs_answer`) and answered.                                                                                                          |
+| `btw`                  | Side questions answered from the session's context, nothing added to its conversation.                                                                                                             |
+| `compact`              | The session's context can be compacted on request.                                                                                                                                                 |
+| `compact.instructions` | `compact_session` takes `instructions` on what the summary keeps.                                                                                                                                  |
+| `commands`             | Slash commands run in the session; `provider_info.commands` lists the ones it knows.                                                                                                               |
+| `repos.add`            | Repositories can be attached to a running session.                                                                                                                                                 |
+| `environments`         | Environments to start sessions in are listed; `start_session` takes `environment_id`.                                                                                                              |
+| `environments.create`  | Environments can be made, by name, never changed.                                                                                                                                                  |
+| `usage.plan`           | Plan or budget usage in percent of windows, with reset times.                                                                                                                                      |
+| `usage.tokens`         | Usage in tokens, and in money where prices are known.                                                                                                                                              |
+| `archive`              | Sessions are archived and brought back.                                                                                                                                                            |
+| `rename`               | Sessions can be renamed.                                                                                                                                                                           |
+| `models`               | Models are listed; `start_session` and `send_message` take `model`.                                                                                                                                |
+| `signin`               | The owner signs the provider in from PCP's page (never through an assistant).                                                                                                                      |
+| `priority`             | `send_message` takes `priority` for a busy session: `later` queues the message for after the turn, `next` steers the current turn with it, `now` interrupts the turn and goes on with the message. |
+| `connectors`           | `start_session` takes `connectors`: whether the session gets the owner's MCP servers (PCP).                                                                                                        |
 
 In code each capability is an optional member of `SessionBackend`
 (`capabilitiesOf` reads them), so a provider cannot claim one it does not
-implement.
+implement. A dotted capability (`compact.instructions`, `environments.create`,
+`usage.plan`) is a part of a larger one that a provider may lack while having
+the rest. A limit is not a capability: a provider that starts a session on
+one repository only sets `limits.extra_repos` to 0, and `start_session`
+then takes no `extra_repos`.
+
+Token figures (`token_usage`, `usage` in `get_session` and `session_status`)
+are counts of tokens in and out, per session and in total; `cost` is
+`{amount, currency}` (USD where the provider prices in dollars), `null` when
+no prices are known; `budget` is a configured budget, else `null`.
 
 ## 5. Sessions and their state
 
@@ -370,28 +380,29 @@ table says what the code does).
 
 <!-- provider-table:start (made by `pnpm spec`) -->
 
-| Capability            | Brings                                        | Claude Code cloud | Codex cloud (planned) | Self-hosted (opencode) (planned) |
-| --------------------- | --------------------------------------------- | :---------------: | :-------------------: | :------------------------------: |
-| `prompts`             | `answer_permission`                           |         ✓         |           –           |                ✓                 |
-| `questions`           | `answer_question`                             |         ✓         |           –           |                ✓                 |
-| `btw`                 | `ask_session`, `get_answer`                   |         ✓         |           –           |                ✓                 |
-| `compact`             | `compact_session`                             |         ✓         |           –           |                ✓                 |
-| `commands`            | `run_command`                                 |         ✓         |           –           |                ✓                 |
-| `repos.add`           | `add_session_repos`                           |         ✓         |           –           |                ✓                 |
-| `environments`        | `list_environments`                           |         ✓         |           ✓           |                ✓                 |
-| `environments.create` | `create_environment`                          |         ✓         |           –           |                –                 |
-| `usage.plan`          | `plan_usage`                                  |         ✓         |           –           |                –                 |
-| `usage.tokens`        | `token_usage`                                 |         –         |           –           |                ✓                 |
-| `archive`             | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
-| `rename`              | `rename_session`                              |         ✓         |           –           |                ✓                 |
-| `models`              | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
-| `signin`              | `login_status`, `login_start`, `login_finish` |         ✓         |           –           |                –                 |
-| `priority`            | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
-| `connectors`          | `start_session.connectors`                    |         ✓         |           –           |                –                 |
+| Capability             | Brings                                        | Claude Code cloud | Codex cloud (planned) | Self-hosted (opencode) (planned) |
+| ---------------------- | --------------------------------------------- | :---------------: | :-------------------: | :------------------------------: |
+| `prompts`              | `answer_permission`                           |         ✓         |           –           |                ✓                 |
+| `questions`            | `answer_question`                             |         ✓         |           –           |                ✓                 |
+| `btw`                  | `ask_session`, `get_answer`                   |         ✓         |           –           |                ✓                 |
+| `compact`              | `compact_session`                             |         ✓         |           –           |                ✓                 |
+| `compact.instructions` | `compact_session.instructions`                |         ✓         |           –           |                –                 |
+| `commands`             | `run_command`                                 |         ✓         |           –           |                –                 |
+| `repos.add`            | `add_session_repos`                           |         ✓         |           –           |                –                 |
+| `environments`         | `list_environments`                           |         ✓         |           ✓           |                ✓                 |
+| `environments.create`  | `create_environment`                          |         ✓         |           –           |                –                 |
+| `usage.plan`           | `plan_usage`                                  |         ✓         |           –           |                –                 |
+| `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
+| `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
+| `rename`               | `rename_session`                              |         ✓         |           –           |                ✓                 |
+| `models`               | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
+| `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           –           |                –                 |
+| `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
+| `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, kaperkunde/claude-sessions-mcp): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
 - **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_permission with a note, nothing to answer; environments are an operator's list, each bound to one repository and branch.
-- **Self-hosted (opencode)** (`self_hosted`, opencode serve (anomalyco/opencode), wrapped with this package): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget.
+- **Self-hosted (opencode)** (`self_hosted`, opencode serve (anomalyco/opencode), wrapped with this package): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script) and environments are workspace templates.
 
 <!-- provider-table:end -->
 

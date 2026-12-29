@@ -177,3 +177,21 @@ describe("createSessionsMcpServer", () => {
     await client.close()
   })
 })
+
+describe("compact.instructions", () => {
+  it("brings compact_session's instructions argument", () => {
+    const { backend } = fakeHarness()
+    const props = (b: typeof backend) =>
+      Object.keys(
+        (sessionTools(b)
+          .find((t) => t.name === "compact_session")!
+          .inputSchema().properties ?? {}) as object,
+      )
+    expect(props(backend)).toContain("instructions")
+    const without = {
+      ...backend,
+      compaction: { ...backend.compaction!, instructions: false },
+    }
+    expect(props(without)).toEqual(["session_id"])
+  })
+})
