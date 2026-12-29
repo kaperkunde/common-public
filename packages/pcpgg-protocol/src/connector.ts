@@ -78,6 +78,13 @@ const CLOSE_MESSAGES: Record<number, string> = {
     "pcp.gg and this PCP did not understand each other. Update PCP.",
 }
 
+/** How long an attempt may take, from dialling to the relay's `ready`. */
+const ATTEMPT_TIMEOUT_MS = 20_000
+/** How many ping intervals may pass without a word from the relay. */
+const SILENT_INTERVALS = 2
+/** How long stopping waits for the relay to answer the close. */
+const STOP_TIMEOUT_MS = 3_000
+
 export function startConnector(options: ConnectorOptions): Connector {
   const WebSocketImpl = options.WebSocket ?? globalThis.WebSocket
   const relayUrl = options.relayUrl ?? DEFAULT_RELAY_URL
@@ -91,8 +98,11 @@ export function startConnector(options: ConnectorOptions): Connector {
   let status: ConnectorStatus = { state: "connecting", hostnames: [] }
   let stopped = false
   let attempt = 0
-  let ws: WebSocket | null = null
+  /** The connection in use, or being made; null between two attempts. */
+  let current: { socket: WebSocket; end: () => void } | null = null
   let retryTimer: NodeJS.Timeout | undefined
+  let stopTimer: NodeJS.Timeout | undefined
+  let stopping: Promise<void> | undefined
   let stoppedResolve: (() => void) | null = null
 
   const setStatus = (next: ConnectorStatus) => {
@@ -118,10 +128,9 @@ export function startConnector(options: ConnectorOptions): Connector {
 
     const socket = new WebSocketImpl(relayUrl)
     socket.binaryType = "arraybuffer"
-    ws = socket
 
     let ready = false
-    let lastHeard = Date.now()
+    let ended = false
     let pingTimer: NodeJS.Timeout | undefined
 
     const mux = new Mux(
@@ -152,7 +161,60 @@ export function startConnector(options: ConnectorOptions): Connector {
       },
     )
 
+    /**
+     * Ends this connection, once: on the socket's close event, or without it
+     * when the network is gone and it may never come. From then on nothing
+     * the socket does counts, as another one may have taken its place.
+     */
+    const end = (code?: number) => {
+      if (ended) {
+        return
+      }
+
+      ended = true
+      current = null
+      clearInterval(pingTimer)
+      clearTimeout(watchdog)
+      mux.close("pcp.gg connection closed")
+
+      if (stopped) {
+        clearTimeout(stopTimer)
+        setStatus({ state: "stopped", hostnames: [] })
+        stoppedResolve?.()
+        return
+      }
+
+      const message =
+        (code === undefined ? undefined : CLOSE_MESSAGES[code]) ??
+        (ready
+          ? "The connection to pcp.gg dropped."
+          : "Could not reach pcp.gg. Is this computer online?")
+
+      if (code !== undefined && FINAL_CLOSE_CODES.has(code)) {
+        log(message)
+        setStatus({ state: "unauthorized", hostnames: [], lastError: message })
+        return
+      }
+
+      log(`${message} Retrying.`)
+      scheduleRetry(message)
+    }
+
+    const giveUp = () => {
+      log("pcp.gg is not answering")
+      end()
+      socket.close()
+    }
+
+    // Until the relay is ready this limits the attempt; after that, silence.
+    let watchdog = setTimeout(giveUp, ATTEMPT_TIMEOUT_MS)
+    current = { socket, end }
+
     socket.addEventListener("open", () => {
+      if (ended) {
+        return
+      }
+
       socket.send(
         JSON.stringify({
           type: "hello",
@@ -162,19 +224,20 @@ export function startConnector(options: ConnectorOptions): Connector {
         }),
       )
 
-      pingTimer = setInterval(() => {
-        if (Date.now() - lastHeard > pingIntervalMs * 2.5) {
-          log("pcp.gg stopped answering; reconnecting")
-          socket.close()
-          return
-        }
-
-        socket.send('{"type":"ping"}')
-      }, pingIntervalMs)
+      pingTimer = setInterval(
+        () => socket.send('{"type":"ping"}'),
+        pingIntervalMs,
+      )
     })
 
     socket.addEventListener("message", (event: MessageEvent) => {
-      lastHeard = Date.now()
+      if (ended) {
+        return
+      }
+
+      if (ready) {
+        watchdog.refresh()
+      }
 
       if (typeof event.data !== "string") {
         try {
@@ -191,44 +254,18 @@ export function startConnector(options: ConnectorOptions): Connector {
       if (message?.type === "ready") {
         ready = true
         attempt = 0
+        clearTimeout(watchdog)
+        watchdog = setTimeout(giveUp, pingIntervalMs * SILENT_INTERVALS)
         log(`Online at ${message.hostnames.join(", ")}`)
         setStatus({ state: "online", hostnames: message.hostnames })
       }
     })
 
     socket.addEventListener("error", () => {
-      // A close event always follows, and carries what there is to say.
+      // A close event follows, and carries what there is to say.
     })
 
-    socket.addEventListener("close", (event: CloseEvent) => {
-      clearInterval(pingTimer)
-      mux.close("pcp.gg connection closed")
-
-      if (ws === socket) {
-        ws = null
-      }
-
-      if (stopped) {
-        setStatus({ state: "stopped", hostnames: [] })
-        stoppedResolve?.()
-        return
-      }
-
-      const message =
-        CLOSE_MESSAGES[event.code] ??
-        (ready
-          ? "The connection to pcp.gg dropped."
-          : "Could not reach pcp.gg. Is this computer online?")
-
-      if (FINAL_CLOSE_CODES.has(event.code)) {
-        log(message)
-        setStatus({ state: "unauthorized", hostnames: [], lastError: message })
-        return
-      }
-
-      log(`${message} Retrying.`)
-      scheduleRetry(message)
-    })
+    socket.addEventListener("close", (event: CloseEvent) => end(event.code))
   }
 
   connect()
@@ -239,15 +276,18 @@ export function startConnector(options: ConnectorOptions): Connector {
       stopped = true
       clearTimeout(retryTimer)
 
-      if (!ws) {
+      if (!current) {
         setStatus({ state: "stopped", hostnames: [] })
         return Promise.resolve()
       }
 
-      return new Promise<void>((resolve) => {
+      const { socket, end } = current
+      stopping ??= new Promise<void>((resolve) => {
         stoppedResolve = resolve
-        ws?.close(1000, "Stopped")
+        stopTimer = setTimeout(end, STOP_TIMEOUT_MS)
+        socket.close(1000, "Stopped")
       })
+      return stopping
     },
   }
 }
