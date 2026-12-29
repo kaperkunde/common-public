@@ -173,7 +173,8 @@ calls included) on a free port. `script(request)` decides each answer from the
 conversation (`request.lastUserText`, `.tools`, `.answeringATool`,
 `.lastToolText`, `.called(name)`, `.takes(tool, arg)`); `replies` are handed out
 in order; every reply reports the same usage. `fake.baseURL` is the base URL,
-`fake.seen()` what it was sent, `fake.close()` stops it. `fakeSpeech` and
+`fake.seen()` what it was sent, `fake.close()` stops it. Every answer closes its
+connection, so a test that blocks the thread needs no retry. `fakeSpeech` and
 `fakeEmbeddings` are re-exported, and for the engine `memoryStore(init)` (an
 in-memory `StorePort`) and `scriptedModel(replies)` (a `ModelPort` answering from
 a script), with the small builders for both: `callOf`, `reply`, `usage`,
