@@ -59,6 +59,10 @@ export type ConnectorOptions = {
   WebSocket?: typeof WebSocket
   backoff?: { firstMs: number; maxMs: number }
   pingIntervalMs?: number
+  /** How long the relay may take to accept the WebSocket. */
+  openTimeoutMs?: number
+  /** How long a closing WebSocket may wait for the relay's close frame. */
+  closeTimeoutMs?: number
 }
 
 export type Connector = {
@@ -87,12 +91,16 @@ export function startConnector(options: ConnectorOptions): Connector {
     maxMs: 60_000,
   }
   const pingIntervalMs = options.pingIntervalMs ?? 25_000
+  const openTimeoutMs = options.openTimeoutMs ?? 30_000
+  const closeTimeoutMs = options.closeTimeoutMs ?? 5_000
 
   let status: ConnectorStatus = { state: "connecting", hostnames: [] }
   let stopped = false
   let attempt = 0
-  let ws: WebSocket | null = null
+  /** The socket in use, with the way to give it up; null between attempts. */
+  let current: { close(code?: number, reason?: string): void } | null = null
   let retryTimer: NodeJS.Timeout | undefined
+  let stopping: Promise<void> | null = null
   let stoppedResolve: (() => void) | null = null
 
   const setStatus = (next: ConnectorStatus) => {
@@ -118,11 +126,23 @@ export function startConnector(options: ConnectorOptions): Connector {
 
     const socket = new WebSocketImpl(relayUrl)
     socket.binaryType = "arraybuffer"
-    ws = socket
 
     let ready = false
+    /**
+     * Set once this socket is done with: its tunnel is closed and what comes
+     * next is decided. Anything the socket does after that (a close that
+     * arrives a quarter of an hour later over a dead line, a late message) is
+     * ignored, so it can never touch the attempt that replaced it.
+     */
+    let ended = false
     let lastHeard = Date.now()
     let pingTimer: NodeJS.Timeout | undefined
+    let closeTimer: NodeJS.Timeout | undefined
+    const openTimer = setTimeout(() => {
+      log("pcp.gg did not answer; trying again")
+      end(undefined, "Could not reach pcp.gg. Is this computer online?")
+      abandon()
+    }, openTimeoutMs)
 
     const mux = new Mux(
       {
@@ -152,7 +172,93 @@ export function startConnector(options: ConnectorOptions): Connector {
       },
     )
 
+    /**
+     * Decides what follows this socket, once: stopped, unauthorized, or
+     * offline with the next attempt scheduled. `code` is the close code when
+     * the relay's close arrived; `why` stands in when it did not.
+     */
+    const end = (code: number | undefined, why?: string) => {
+      if (ended) {
+        return
+      }
+
+      ended = true
+      clearTimeout(openTimer)
+      clearInterval(pingTimer)
+      clearTimeout(closeTimer)
+      mux.close("pcp.gg connection closed")
+
+      if (current === handle) {
+        current = null
+      }
+
+      if (stopped) {
+        setStatus({ state: "stopped", hostnames: [] })
+        stoppedResolve?.()
+        return
+      }
+
+      const message =
+        (code === undefined ? undefined : CLOSE_MESSAGES[code]) ??
+        why ??
+        (ready
+          ? "The connection to pcp.gg dropped."
+          : "Could not reach pcp.gg. Is this computer online?")
+
+      if (code !== undefined && FINAL_CLOSE_CODES.has(code)) {
+        log(message)
+        setStatus({ state: "unauthorized", hostnames: [], lastError: message })
+        return
+      }
+
+      log(`${message} Retrying.`)
+      scheduleRetry(message)
+    }
+
+    /**
+     * Gives the socket up without waiting for anything from the relay. Node's
+     * WebSocket has no way to drop its connection at once: close() starts the
+     * closing handshake, which over a dead line never finishes, so the
+     * socket is left to the operating system and its events to `ended`.
+     */
+    const abandon = () => {
+      try {
+        socket.close()
+      } catch {
+        // Already closing or closed.
+      }
+    }
+
+    /**
+     * Closes with the handshake, for as long as `closeTimeoutMs`; past that
+     * the socket counts as closed whether the relay answered or not.
+     */
+    const closeGracefully = (code?: number, reason?: string) => {
+      if (ended) {
+        return
+      }
+
+      clearTimeout(closeTimer)
+      closeTimer = setTimeout(() => end(code), closeTimeoutMs)
+
+      try {
+        socket.close(code, reason)
+      } catch {
+        end(code)
+      }
+    }
+
+    const handle = { close: closeGracefully }
+    current = handle
+
     socket.addEventListener("open", () => {
+      if (ended) {
+        abandon()
+        return
+      }
+
+      clearTimeout(openTimer)
+      lastHeard = Date.now()
       socket.send(
         JSON.stringify({
           type: "hello",
@@ -164,8 +270,11 @@ export function startConnector(options: ConnectorOptions): Connector {
 
       pingTimer = setInterval(() => {
         if (Date.now() - lastHeard > pingIntervalMs * 2.5) {
+          // Over a dead line no close event comes until TCP gives up, which
+          // takes many minutes: go offline and retry now.
           log("pcp.gg stopped answering; reconnecting")
-          socket.close()
+          end(undefined, "pcp.gg stopped answering.")
+          abandon()
           return
         }
 
@@ -174,6 +283,10 @@ export function startConnector(options: ConnectorOptions): Connector {
     })
 
     socket.addEventListener("message", (event: MessageEvent) => {
+      if (ended) {
+        return
+      }
+
       lastHeard = Date.now()
 
       if (typeof event.data !== "string") {
@@ -181,7 +294,7 @@ export function startConnector(options: ConnectorOptions): Connector {
           mux.receive(new Uint8Array(event.data as ArrayBuffer))
         } catch (error) {
           log(`Tunnel error: ${(error as Error).message}`)
-          socket.close(CloseCode.Protocol, "Protocol error")
+          closeGracefully(CloseCode.Protocol, "Protocol error")
         }
         return
       }
@@ -201,33 +314,7 @@ export function startConnector(options: ConnectorOptions): Connector {
     })
 
     socket.addEventListener("close", (event: CloseEvent) => {
-      clearInterval(pingTimer)
-      mux.close("pcp.gg connection closed")
-
-      if (ws === socket) {
-        ws = null
-      }
-
-      if (stopped) {
-        setStatus({ state: "stopped", hostnames: [] })
-        stoppedResolve?.()
-        return
-      }
-
-      const message =
-        CLOSE_MESSAGES[event.code] ??
-        (ready
-          ? "The connection to pcp.gg dropped."
-          : "Could not reach pcp.gg. Is this computer online?")
-
-      if (FINAL_CLOSE_CODES.has(event.code)) {
-        log(message)
-        setStatus({ state: "unauthorized", hostnames: [], lastError: message })
-        return
-      }
-
-      log(`${message} Retrying.`)
-      scheduleRetry(message)
+      end(event.code)
     })
   }
 
@@ -236,18 +323,25 @@ export function startConnector(options: ConnectorOptions): Connector {
   return {
     status: () => status,
     stop: () => {
+      if (stopping) {
+        return stopping
+      }
+
       stopped = true
       clearTimeout(retryTimer)
 
-      if (!ws) {
+      if (!current) {
         setStatus({ state: "stopped", hostnames: [] })
-        return Promise.resolve()
+        stopping = Promise.resolve()
+        return stopping
       }
 
-      return new Promise<void>((resolve) => {
+      const socket = current
+      stopping = new Promise<void>((resolve) => {
         stoppedResolve = resolve
-        ws?.close(1000, "Stopped")
+        socket.close(1000, "Stopped")
       })
+      return stopping
     },
   }
 }
