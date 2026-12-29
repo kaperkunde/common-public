@@ -24,7 +24,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     kind: "claude_code_cloud",
     name: "Claude Code cloud",
     status: "live",
-    source: "kaperkunde/claude-sessions-mcp",
+    source: "not published",
     capabilities: [
       "prompts",
       "questions",

@@ -402,7 +402,7 @@ table says what the code does).
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
 
-- **Claude Code cloud** (`claude_code_cloud`, kaperkunde/claude-sessions-mcp): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
+- **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens.
 - **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
 - **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
 
@@ -429,7 +429,7 @@ The ACP door serves v1 now; v2 waits for its schema to leave Preview.
 
 ## 10. The A2A binding
 
-`claude-sessions-mcp` also serves the A2A extension "coding sessions v1",
-whose methods (`sessions/*`, `environments/*`, `usage/get`) take the MCP
+The Claude Code cloud provider also serves the A2A extension "coding sessions
+v1", whose methods (`sessions/*`, `environments/*`, `usage/get`) take the MCP
 tools' fields in camelCase. It stays as it is, a legacy binding; a new
 provider need not serve it.
