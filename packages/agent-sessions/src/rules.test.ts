@@ -65,8 +65,12 @@ describe("starts", () => {
       task: "Fix it",
       title: "Fix it",
     })
-    expect(startSpec({ ...ok, providerDefaultBranch: true }).repos).toEqual([{ repo: ok.repo }])
-    expect(startSpec({ ...ok, providerDefaultBranch: true, branch: "main" }).repos).toEqual([{ repo: ok.repo, branch: "main" }])
+    expect(startSpec({ ...ok, providerDefaultBranch: true }).repos).toEqual([
+      { repo: ok.repo },
+    ])
+    expect(
+      startSpec({ ...ok, providerDefaultBranch: true, branch: "main" }).repos,
+    ).toEqual([{ repo: ok.repo, branch: "main" }])
     expect(() => startSpec({ ...ok, task: " " })).toThrow(/task/)
     expect(() => startSpec({ ...ok, repo: "not a repo" })).toThrow(/repo/)
     expect(() => startSpec({ ...ok, branch: "-x" })).toThrow(/branch/)

@@ -348,8 +348,22 @@ export function sessionTools(
             `The task: the session's first message, up to ${limits.task_chars} characters.`,
           ),
         branch: backend.providerDefaultBranch
-          ? z.string().min(1).max(200).optional().describe("The branch the session starts from. Omit for the provider-resolved repository default.")
-          : z.string().min(1).max(200).default("main").describe("The branch of repo the session starts from. Default main."),
+          ? z
+              .string()
+              .min(1)
+              .max(200)
+              .optional()
+              .describe(
+                "The branch the session starts from. Omit for the provider-resolved repository default.",
+              )
+          : z
+              .string()
+              .min(1)
+              .max(200)
+              .default("main")
+              .describe(
+                "The branch of repo the session starts from. Default main.",
+              ),
         ...(limits.extra_repos > 0
           ? {
               extra_repos: z

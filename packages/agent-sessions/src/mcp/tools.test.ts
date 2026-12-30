@@ -59,11 +59,21 @@ describe("sessionTools", () => {
   it("preserves omission through the MCP start door only when the backend opts in", async () => {
     const h = fakeHarness()
     const seen: unknown[] = []
-    const tools = sessionTools({ ...h.backend, providerDefaultBranch: true, start: async (spec) => { seen.push(spec.repos[0]); return h.backend.start(spec) } })
+    const tools = sessionTools({
+      ...h.backend,
+      providerDefaultBranch: true,
+      start: async (spec) => {
+        seen.push(spec.repos[0])
+        return h.backend.start(spec)
+      },
+    })
     const args = { repo: "kaperkunde/pcp", task: "Fix it" }
     await callSessionTool(tools, "start_session", args)
     await callSessionTool(tools, "start_session", { ...args, branch: "main" })
-    expect(seen).toEqual([{ repo: args.repo }, { repo: args.repo, branch: "main" }])
+    expect(seen).toEqual([
+      { repo: args.repo },
+      { repo: args.repo, branch: "main" },
+    ])
   })
 
   it("accepts an argument that asks for nothing without its capability", async () => {
