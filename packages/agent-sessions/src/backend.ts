@@ -48,6 +48,8 @@ export interface SessionBackend {
   readonly provider: ProviderIdentity
   /** What one call may carry, where it differs from DEFAULT_LIMITS. */
   readonly limits?: Partial<Limits>
+  /** An omitted branch is the repository's provider-resolved default, not literal main. */
+  readonly providerDefaultBranch?: true
   /**
    * Sentences of its own, appended to a tool's description: where its
    * sessions are shown, what a start does there. Never instructions that
