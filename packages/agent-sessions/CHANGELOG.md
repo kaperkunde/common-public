@@ -1,5 +1,11 @@
 # @kaperkunde/agent-sessions
 
+## 0.2.1
+
+### Patch Changes
+
+- 3cae374: Allow a session provider to resolve an omitted repository branch instead of receiving an implicit main. Explicitly requested branches remain unchanged; providers that do not opt in keep the existing main default.
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/agent-sessions",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agent Sessions: one protocol for driving coding-agent sessions (Claude Code cloud, Codex, self-hosted), an extension of ACP. The types and schemas, the provider seam, the MCP tools, an HTTP API (OpenAPI 3.1) and an ACP door, and the conformance suite every provider runs.",
   "license": "MIT",
   "type": "module",
