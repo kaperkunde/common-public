@@ -19,16 +19,47 @@
       "schedule": ["at any time"]
     },
     {
-      "description": "Everything else that is not a major: one grouped pull request a week, of releases at least a day old.",
+      "description": "Everything else that is not a major: one grouped pull request a week, of releases at least a day old. The two rules after this one take the riskier updates out of the group.",
       "matchPackageNames": ["!@kaperkunde/**"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
       "groupName": "Third-party updates",
       "schedule": ["before 6am on monday"]
     },
     {
+      "description": "Node and Electron get a pull request of their own, so that one that fails its checks does not hold up the routine updates. Same week and release age as those. Must stay after the rule for third-party updates, which it overrides.",
+      "matchPackageNames": ["node", "electron"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "Runtime updates"
+    },
+    {
+      "description": "The same for what drives a browser. Playwright's packages, its image and its version in a Dockerfile (see customManagers) must move together: each version runs only with its own browser builds.",
+      "matchPackageNames": [
+        "playwright",
+        "playwright-core",
+        "@playwright/**",
+        "mcr.microsoft.com/playwright",
+        "patchright",
+        "patchright-core"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "Browser updates"
+    },
+    {
       "description": "Majors (ours and third-party) each get a pull request of their own once the release is a day old, and merge themselves once the checks pass, like everything else. A major whose checks fail stays open for a person.",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": false
+    },
+    {
+      "description": "Majors of an override never merge themselves, and get a pull request only once a person ticks them on the dependency dashboard. An override forces a version on packages that did not ask for it, often for one reason only, so passing checks say little. Must stay after the rule for majors, which it overrides.",
+      "matchDepTypes": [
+        "overrides",
+        "pnpm.overrides",
+        "pnpm-workspace.overrides",
+        "resolutions"
+      ],
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Majors of a database image never merge themselves, and get a pull request only once a person ticks them on the dependency dashboard. The checks start with an empty database, so they pass, but the live one does not start on the new version until its data has been moved. Must stay after the rule for majors, which it overrides.",
@@ -60,6 +91,34 @@
       "matchDatasources": ["npm"],
       "matchPackageNames": ["prisma", "@prisma/**"],
       "allowedVersions": "<8"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "The pnpm that a Dockerfile installs (pnpm@1.2.3), so it moves together with packageManager in package.json. A version with a hash behind it is left alone: the hash would no longer match.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/|\\.)[Dd]ockerfile$/",
+        "/(^|/)[Dd]ockerfile[^/]*$/"
+      ],
+      "matchStrings": [
+        "(?:^|[\\s\"'])pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)(?:[\\s\"';&|]|$)"
+      ],
+      "depNameTemplate": "pnpm",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "description": "The Playwright whose browsers a Dockerfile installs (ARG PLAYWRIGHT_VERSION=1.2.3), so it moves together with @playwright/test in package.json.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/|\\.)[Dd]ockerfile$/",
+        "/(^|/)[Dd]ockerfile[^/]*$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)[ \\t]*ARG[ \\t]+PLAYWRIGHT_VERSION=[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?(?:\\s|$)"
+      ],
+      "depNameTemplate": "@playwright/test",
+      "datasourceTemplate": "npm"
     }
   ],
   "lockFileMaintenance": {
