@@ -22,7 +22,11 @@ export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/
  * A repository, a branch and a task that is not blank. The task is a JSON
  * message, so a leading / or ! is nothing special.
  */
-export function checkStart(repo: string, task: string, branch: string | undefined): void {
+export function checkStart(
+  repo: string,
+  task: string,
+  branch: string | undefined,
+): void {
   if (task.trim() === "")
     throw new StartRefusal("task is the first message: say what to do.")
   if (!GITHUB_REPO.test(repo))
@@ -52,7 +56,9 @@ export function startRepos(
         )
       : new StartRefusal(`extra_repos takes at most ${max} repositories.`)
   const seen = new Set([repo.toLowerCase()])
-  const repos: { repo: string; branch?: string }[] = [{ repo, ...(branch !== undefined ? { branch } : {}) }]
+  const repos: { repo: string; branch?: string }[] = [
+    { repo, ...(branch !== undefined ? { branch } : {}) },
+  ]
   for (const r of extra) {
     if (!GITHUB_REPO.test(r))
       throw new StartRefusal(
@@ -86,7 +92,8 @@ export function startSpec(asked: {
   providerDefaultBranch?: boolean
 }): StartSpec {
   const task = asked.task.trim()
-  const branch = asked.branch ?? (asked.providerDefaultBranch ? undefined : "main")
+  const branch =
+    asked.branch ?? (asked.providerDefaultBranch ? undefined : "main")
   checkStart(asked.repo, task, branch)
   const repos = startRepos(
     asked.repo,
