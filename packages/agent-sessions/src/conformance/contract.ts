@@ -46,6 +46,7 @@ const MEMBERS: Record<Capability, (keyof SessionBackend)[]> = {
   signin: ["signin"],
   priority: ["priority"],
   connectors: ["connectors"],
+  minimal: ["minimal"],
   background: ["background"],
 }
 
@@ -459,6 +460,24 @@ export function describeBackend(name: string, harness: () => Harness) {
       })
       expect(started.repos).toEqual(["kaperkunde/pcp"])
       expect(started).toHaveProperty("launch_id")
+    })
+
+    it("starts a minimal session, or refuses to", async () => {
+      const { caps, call, ok } = tools()
+      const start = { repo: "kaperkunde/pcp", task: "Fix it" }
+      if (!caps.has("minimal")) {
+        const r = await call("start_session", { ...start, minimal: true })
+        expect(codeOf(r)).toBe("invalid_arguments")
+        await ok("start_session", { ...start, minimal: false })
+        return
+      }
+      if (caps.has("connectors")) {
+        const both = { ...start, minimal: true, connectors: true }
+        expect(codeOf(await call("start_session", both))).toBe("refused")
+      }
+      const started = await ok("start_session", { ...start, minimal: true })
+      // Connectors it could not leave out are said in the note.
+      if (started.connectors.length > 0) expect(started.note).toBeTruthy()
     })
   })
 }

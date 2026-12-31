@@ -89,6 +89,11 @@ export interface SessionBackend {
   /** `connectors`: start takes `connectors`; `default` is when it is left out. */
   connectors?: { default: boolean }
   /**
+   * `minimal`: start takes `minimal` (StartSpec says what it leaves out).
+   * What the provider cannot leave out, it says in the start's `note`.
+   */
+  minimal?: true
+  /**
    * `background`: moves what the session waits on (commands, subagents) to
    * the background. It keeps running, and the turn goes on; nothing is ever
    * stopped for it. With nothing to move it changes nothing.

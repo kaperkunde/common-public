@@ -131,6 +131,20 @@ describe("the ACP door", () => {
     })
   })
 
+  it("starts a minimal session with minimal in _meta", async () => {
+    const { request, h } = client({})
+    const start = { repo: "kaperkunde/pcp", task: "Fix it", minimal: true }
+    const params = { cwd: "/", mcpServers: [], _meta: { [META_KEY]: start } }
+    expect((await request("session/new", params)).error).toBeUndefined()
+    expect(h.starts()).toMatchObject([{ minimal: true, connectors: false }])
+    const core = client({ backend: coreOf(h.backend) })
+    expect((await core.request("session/new", params)).error).toMatchObject({
+      code: -32602,
+      data: { "gg.pcp/error": "invalid_arguments" },
+    })
+    expect(h.starts()).toHaveLength(1)
+  })
+
   it("lists sessions with session/list, and refuses a cursor it never gave", async () => {
     const { request, h } = client({})
     const id = h.addSession()

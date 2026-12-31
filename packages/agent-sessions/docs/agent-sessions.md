@@ -117,9 +117,9 @@ has no capability negotiation beyond `tools/list`, so there **tool presence
 is the capability signal**: a tool whose capability the provider lacks is not
 listed, and an argument a capability brings (`priority`, `model`,
 `connectors`) is not in the tool's input schema without it, so a strict
-client cannot even send it. The one exception is `connectors`, and
-`extra_repos` at a limit of 0: they stay, taking only what asks for nothing
-(`false`, an empty list).
+client cannot even send it. The exceptions are `connectors`,
+`minimal`, and `extra_repos` at a limit of 0: they stay, taking only what
+asks for nothing (`false`, an empty list).
 
 ### 1.2 Versioning
 
@@ -154,8 +154,8 @@ How the core rides on ACP:
 - **Start** is `session/new` with the start in
   `_meta["gg.pcp/agent_sessions"]`: `repo`, `task` (the first message),
   `branch`, `extra_repos`, `title`, and with their capabilities
-  `environment_id`, `connectors` and `model`. The session starts working at
-  once, so `session/new` answers the started session's id, and the start's
+  `environment_id`, `connectors`, `minimal` and `model`. The session starts
+  working at once, so `session/new` answers the started session's id, and the start's
   answer (`start_session`'s) in the result's `_meta`. A `session/new`
   without `repo` and `task` is refused with `-32602`: these sessions start on
   a repository with a task.
@@ -185,34 +185,34 @@ structured answer.
 
 <!-- operations-table:start (made by `pnpm spec`) -->
 
-| MCP tool             | Tier        | Needs                 | ACP method                                                                                                                                                                   | HTTP                                                     |
-| -------------------- | ----------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `provider_info`      | read        | core                  | `initialize`: agentInfo, and agentCapabilities._meta["gg.pcp/agent_sessions"]                                                                                                | `GET /provider`                                          |
-| `list_sessions`      | read        | core                  | `session/list`: limit and include_archived in _meta["gg.pcp/agent_sessions"]; each entry's fields in its _meta                                                               | `GET /sessions`                                          |
-| `get_session`        | read        | core                  | `_gg.pcp/sessions/get`                                                                                                                                                       | `GET /sessions/{session_id}`                             |
-| `session_status`     | read        | core                  | `_gg.pcp/sessions/status`: live: session/update notifications while a prompt turn runs                                                                                       | `GET /sessions/{session_id}/status`                      |
-| `start_session`      | write       | core                  | `session/new`: then session/prompt with the task; repo, branch, extra_repos, title, environment_id, connectors, model in _meta["gg.pcp/agent_sessions"] of session/new       | `POST /sessions`                                         |
-| `send_message`       | write       | core                  | `session/prompt`: priority and model in _meta["gg.pcp/agent_sessions"]; interrupt_first is session/cancel first                                                              | `POST /sessions/{session_id}/messages`                   |
-| `interrupt_session`  | write       | core                  | `session/cancel`                                                                                                                                                             | `POST /sessions/{session_id}/interrupt`                  |
-| `background_work`    | write       | `background`          | `_gg.pcp/sessions/background`: ACP has no such method; what then runs is the background work of its v2 Background Work RFD                                                   | `POST /sessions/{session_id}/background`                 |
-| `answer_permission`  | write       | `prompts`             | `_gg.pcp/sessions/answer_permission`: inside a prompt turn the ACP door asks the client with session/request_permission instead (allow_once or reject_once, never an always) | `POST /sessions/{session_id}/permissions/{request_id}`   |
-| `answer_question`    | write       | `questions`           | `_gg.pcp/sessions/answer_question`: elicitation/create (form) inside a prompt turn is planned                                                                                | `POST /sessions/{session_id}/questions/{request_id}`     |
-| `ask_session`        | read        | `btw`                 | `_gg.pcp/sessions/ask`                                                                                                                                                       | `POST /sessions/{session_id}/side-questions`             |
-| `get_answer`         | read        | `btw`                 | `_gg.pcp/sessions/side_answer`                                                                                                                                               | `GET /sessions/{session_id}/side-questions/{request_id}` |
-| `compact_session`    | write       | `compact`             | `_gg.pcp/sessions/compact`: the compaction itself is reported as ACP's compaction_update                                                                                     | `POST /sessions/{session_id}/compact`                    |
-| `run_command`        | destructive | `commands`            | `session/prompt`: the command as the prompt's text, as ACP's slash commands are; known ones in available_commands_update                                                     | `POST /sessions/{session_id}/commands`                   |
-| `add_session_repos`  | write       | `repos.add`           | `_gg.pcp/sessions/add_repos`                                                                                                                                                 | `POST /sessions/{session_id}/repos`                      |
-| `list_environments`  | read        | `environments`        | `_gg.pcp/environments/list`                                                                                                                                                  | `GET /environments`                                      |
-| `create_environment` | write       | `environments.create` | `_gg.pcp/environments/create`                                                                                                                                                | `POST /environments`                                     |
-| `plan_usage`         | read        | `usage.plan`          | `_gg.pcp/usage/plan`                                                                                                                                                         | `GET /usage/plan`                                        |
-| `token_usage`        | read        | `usage.tokens`        | `_gg.pcp/usage/tokens`: a session's live figure is also ACP's usage_update                                                                                                   | `GET /usage/tokens`                                      |
-| `archive_session`    | write       | `archive`             | `_gg.pcp/sessions/archive`: session/archive once ACP's archive RFD is stable                                                                                                 | `POST /sessions/{session_id}/archive`                    |
-| `unarchive_session`  | write       | `archive`             | `_gg.pcp/sessions/unarchive`: session/unarchive once ACP's archive RFD is stable                                                                                             | `POST /sessions/{session_id}/unarchive`                  |
-| `rename_session`     | write       | `rename`              | `session/set_title`                                                                                                                                                          | `PATCH /sessions/{session_id}`                           |
-| `list_models`        | read        | `models`              | `_gg.pcp/models/list`: a session's model is also its config option of category model                                                                                         | `GET /models`                                            |
-| `login_status`       | read        | `signin`              | `_gg.pcp/auth/status`                                                                                                                                                        | `GET /auth/status`                                       |
-| `login_start`        | write       | `signin`              | `_gg.pcp/auth/start`                                                                                                                                                         | `POST /auth/start`                                       |
-| `login_finish`       | write       | `signin`              | `_gg.pcp/auth/finish`                                                                                                                                                        | `POST /auth/finish`                                      |
+| MCP tool             | Tier        | Needs                 | ACP method                                                                                                                                                                      | HTTP                                                     |
+| -------------------- | ----------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `provider_info`      | read        | core                  | `initialize`: agentInfo, and agentCapabilities._meta["gg.pcp/agent_sessions"]                                                                                                   | `GET /provider`                                          |
+| `list_sessions`      | read        | core                  | `session/list`: limit and include_archived in _meta["gg.pcp/agent_sessions"]; each entry's fields in its _meta                                                                  | `GET /sessions`                                          |
+| `get_session`        | read        | core                  | `_gg.pcp/sessions/get`                                                                                                                                                          | `GET /sessions/{session_id}`                             |
+| `session_status`     | read        | core                  | `_gg.pcp/sessions/status`: live: session/update notifications while a prompt turn runs                                                                                          | `GET /sessions/{session_id}/status`                      |
+| `start_session`      | write       | core                  | `session/new`: then session/prompt with the task; repo, branch, extra_repos, title, environment_id, connectors, minimal, model in _meta["gg.pcp/agent_sessions"] of session/new | `POST /sessions`                                         |
+| `send_message`       | write       | core                  | `session/prompt`: priority and model in _meta["gg.pcp/agent_sessions"]; interrupt_first is session/cancel first                                                                 | `POST /sessions/{session_id}/messages`                   |
+| `interrupt_session`  | write       | core                  | `session/cancel`                                                                                                                                                                | `POST /sessions/{session_id}/interrupt`                  |
+| `background_work`    | write       | `background`          | `_gg.pcp/sessions/background`: ACP has no such method; what then runs is the background work of its v2 Background Work RFD                                                      | `POST /sessions/{session_id}/background`                 |
+| `answer_permission`  | write       | `prompts`             | `_gg.pcp/sessions/answer_permission`: inside a prompt turn the ACP door asks the client with session/request_permission instead (allow_once or reject_once, never an always)    | `POST /sessions/{session_id}/permissions/{request_id}`   |
+| `answer_question`    | write       | `questions`           | `_gg.pcp/sessions/answer_question`: elicitation/create (form) inside a prompt turn is planned                                                                                   | `POST /sessions/{session_id}/questions/{request_id}`     |
+| `ask_session`        | read        | `btw`                 | `_gg.pcp/sessions/ask`                                                                                                                                                          | `POST /sessions/{session_id}/side-questions`             |
+| `get_answer`         | read        | `btw`                 | `_gg.pcp/sessions/side_answer`                                                                                                                                                  | `GET /sessions/{session_id}/side-questions/{request_id}` |
+| `compact_session`    | write       | `compact`             | `_gg.pcp/sessions/compact`: the compaction itself is reported as ACP's compaction_update                                                                                        | `POST /sessions/{session_id}/compact`                    |
+| `run_command`        | destructive | `commands`            | `session/prompt`: the command as the prompt's text, as ACP's slash commands are; known ones in available_commands_update                                                        | `POST /sessions/{session_id}/commands`                   |
+| `add_session_repos`  | write       | `repos.add`           | `_gg.pcp/sessions/add_repos`                                                                                                                                                    | `POST /sessions/{session_id}/repos`                      |
+| `list_environments`  | read        | `environments`        | `_gg.pcp/environments/list`                                                                                                                                                     | `GET /environments`                                      |
+| `create_environment` | write       | `environments.create` | `_gg.pcp/environments/create`                                                                                                                                                   | `POST /environments`                                     |
+| `plan_usage`         | read        | `usage.plan`          | `_gg.pcp/usage/plan`                                                                                                                                                            | `GET /usage/plan`                                        |
+| `token_usage`        | read        | `usage.tokens`        | `_gg.pcp/usage/tokens`: a session's live figure is also ACP's usage_update                                                                                                      | `GET /usage/tokens`                                      |
+| `archive_session`    | write       | `archive`             | `_gg.pcp/sessions/archive`: session/archive once ACP's archive RFD is stable                                                                                                    | `POST /sessions/{session_id}/archive`                    |
+| `unarchive_session`  | write       | `archive`             | `_gg.pcp/sessions/unarchive`: session/unarchive once ACP's archive RFD is stable                                                                                                | `POST /sessions/{session_id}/unarchive`                  |
+| `rename_session`     | write       | `rename`              | `session/set_title`                                                                                                                                                             | `PATCH /sessions/{session_id}`                           |
+| `list_models`        | read        | `models`              | `_gg.pcp/models/list`: a session's model is also its config option of category model                                                                                            | `GET /models`                                            |
+| `login_status`       | read        | `signin`              | `_gg.pcp/auth/status`                                                                                                                                                           | `GET /auth/status`                                       |
+| `login_start`        | write       | `signin`              | `_gg.pcp/auth/start`                                                                                                                                                            | `POST /auth/start`                                       |
+| `login_finish`       | write       | `signin`              | `_gg.pcp/auth/finish`                                                                                                                                                           | `POST /auth/finish`                                      |
 
 <!-- operations-table:end -->
 
@@ -281,6 +281,7 @@ the arguments it brings are not taken.
 | `signin`               | The owner signs the provider in from PCP's page (never through an assistant).                                                                                                                      |
 | `priority`             | `send_message` takes `priority` for a busy session: `later` queues the message for after the turn, `next` steers the current turn with it, `now` interrupts the turn and goes on with the message. |
 | `connectors`           | `start_session` takes `connectors`: whether the session gets the owner's MCP servers (PCP).                                                                                                        |
+| `minimal`              | `start_session` takes `minimal`: only the built-in tools for code, shell and Git; the start's `note` says what could not be left out.                                                              |
 | `background`           | The work a session waits on can be moved to the background (`background_work`): it keeps running, and the session goes on with its turn.                                                           |
 
 In code each capability is an optional member of `SessionBackend`
@@ -295,6 +296,17 @@ Token figures (`token_usage`, `usage` in `get_session` and `session_status`)
 are counts of tokens in and out, per session and in total; `cost` is
 `{amount, currency}` (USD where the provider prices in dollars), `null` when
 no prices are known; `budget` is a configured budget, else `null`.
+
+A **minimal** start (`start_session` with `minimal: true`) asks for a
+session with only the built-in tools for code, shell and Git: no MCP tools,
+none of the owner's synced skills or plugins and, where the provider can, no
+`CLAUDE.md` of the extra repositories. It suits a session that works
+unattended. What can be left out differs per provider, so the start's `note`
+says what this one could not leave out. No MCP tools means no connectors:
+`connectors` left out is then `false`, whatever the provider's default, and
+`connectors: true` beside it is `refused`. It only takes tools away: the
+permission rules of the session stay as they are, and it is no sandbox. A
+start without it is as it always was.
 
 ## 5. Sessions and their state
 
@@ -353,7 +365,8 @@ checks the ones a backend can break.
 6. **Unsupported is said, never approximated.** An operation or argument the
    provider cannot honour is refused with code `unsupported`, naming the
    capability, never answered with something close. An argument that asks
-   for nothing (`connectors: false`, an empty `extra_repos`) is accepted.
+   for nothing (`connectors: false`, `minimal: false`, an empty
+   `extra_repos`) is accepted.
 7. **Interrupt is honest.** A provider that cannot stop a turn answers
    `acknowledged: false` with the reason in the session's note, never `true`.
 8. **Moving to the background stops nothing.** `background_work` never
@@ -412,6 +425,7 @@ table says what the code does).
 | `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
+| `minimal`              | `start_session.minimal`                       |         –         |           –           |                –                 |
 | `background`           | `background_work`                             |         ✓         |           –           |                ✓                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens; background_work moves commands and subagents, never a waiting MCP call; moved is true or null.

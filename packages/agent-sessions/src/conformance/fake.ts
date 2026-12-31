@@ -7,6 +7,7 @@ import type {
   PendingPrompt,
   PromptResponse,
   Session,
+  StartSpec,
   State,
   Waiting,
 } from "../types"
@@ -78,6 +79,8 @@ type FakeSession = {
 export type FakeHarness = Harness & {
   /** What a session was sent, oldest first, with priority and model. */
   sent(id: string): FakeSession["sent"]
+  /** What start got, oldest first. */
+  starts(): StartSpec[]
   /** How often a session was interrupted. */
   interrupts(id: string): number
   /** The session's turn waits on a command. */
@@ -89,6 +92,7 @@ export type FakeHarness = Harness & {
 export function fakeHarness(): FakeHarness {
   const sessions = new Map<string, FakeSession>()
   const sent: { requestId: string; response: Sent }[] = []
+  const starts: StartSpec[] = []
   let made = 0
   let seq = 0
 
@@ -229,6 +233,7 @@ export function fakeHarness(): FakeHarness {
       return true
     },
     async start(spec) {
+      starts.push(spec)
       const repos = spec.repos.map((r) => r.repo)
       const id = add(repos, spec.title, spec.model)
       note(id, { kind: "user", text: spec.task })
@@ -267,6 +272,7 @@ export function fakeHarness(): FakeHarness {
     },
     priority: true,
     connectors: { default: false },
+    minimal: true,
     archive: {
       async archive(id) {
         const s = get(id)
@@ -448,6 +454,7 @@ export function fakeHarness(): FakeHarness {
       ask(id, requestId, "question", "AskUserQuestion", input),
     answers: () => sent,
     sent: (id) => get(id).sent,
+    starts: () => starts,
     interrupts: (id) => get(id).interrupts,
     runs(id, command) {
       get(id).foreground = command

@@ -84,6 +84,7 @@ export function startSpec(asked: {
   extraRepos?: string[]
   title?: string
   connectors?: boolean
+  minimal?: boolean
   environmentId?: string
   model?: string
   /** The most extra repositories the provider takes. */
@@ -106,11 +107,17 @@ export function startSpec(asked: {
     throw new StartRefusal("environment_id is an id from list_environments.")
   if (model !== undefined && !MODEL_ID.test(model))
     throw new StartRefusal("model is an id from list_models.")
+  if (asked.minimal && asked.connectors)
+    throw new StartRefusal(
+      "A minimal session gets no connectors: leave connectors out (or false), or start it without minimal.",
+    )
+  const connectors = asked.minimal ? false : asked.connectors
   return {
     repos,
     task,
     title: asked.title?.trim() || taskTitle(task),
-    ...(asked.connectors !== undefined ? { connectors: asked.connectors } : {}),
+    ...(connectors !== undefined ? { connectors } : {}),
+    ...(asked.minimal ? { minimal: true } : {}),
     ...(environmentId !== undefined ? { environmentId } : {}),
     ...(model !== undefined ? { model } : {}),
   }

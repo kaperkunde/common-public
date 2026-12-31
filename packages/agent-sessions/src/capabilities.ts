@@ -48,6 +48,7 @@ export const CAPABILITIES = [
   "signin",
   "priority",
   "connectors",
+  "minimal",
   "background",
 ] as const
 export type Capability = (typeof CAPABILITIES)[number]
@@ -82,6 +83,8 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
     "A message can say when a busy session takes it (send_message priority: later queues it, next steers the current turn, now interrupts and goes on with it).",
   connectors:
     "A session can be given the owner's connectors, such as PCP (start_session connectors).",
+  minimal:
+    "A session can be started with only the built-in tools for code, shell and Git (start_session minimal); the start's note says what could not be left out.",
   background:
     "The work a session waits on can be moved to the background, where it goes on, so that a waiting message is taken up sooner (background_work).",
 }
@@ -139,7 +142,7 @@ export const OPERATIONS = [
     tier: "write",
     capability: null,
     acp: "session/new",
-    acpNote: `then session/prompt with the task; repo, branch, extra_repos, title, environment_id, connectors, model in _meta["${META_KEY}"] of session/new`,
+    acpNote: `then session/prompt with the task; repo, branch, extra_repos, title, environment_id, connectors, minimal, model in _meta["${META_KEY}"] of session/new`,
     http: { method: "post", path: "/sessions" },
   },
   {
@@ -348,6 +351,7 @@ export function capabilitiesOf(backend: SessionBackend): Capability[] {
     signin: !!backend.signin,
     priority: !!backend.priority,
     connectors: !!backend.connectors,
+    minimal: !!backend.minimal,
     background: !!backend.background,
   }
   return CAPABILITIES.filter((c) => has[c])
