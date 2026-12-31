@@ -43,6 +43,26 @@ export type ConnectorStatus = {
   retryAt?: Date
 }
 
+/**
+ * How a connection ended, to find out why connections drop. Only counts and
+ * times: never the key, a name, an address or anything that passed through.
+ */
+export type ConnectionEnd = {
+  /**
+   * `closed`: the socket closed. `silent`: it stayed open, but nothing came
+   * from the relay any more. `timeout`: the attempt never got as far as ready.
+   */
+  reason: "closed" | "silent" | "timeout"
+  /** The WebSocket close code, when it closed. */
+  code?: number
+  /** Whether the relay had said it was ready. */
+  wasOnline: boolean
+  /** Since the relay last sent anything, or since dialling if it never did. */
+  silentMs: number
+  /** Streams that were open, and ended with it. They are never replayed. */
+  streams: number
+}
+
 export type ConnectorOptions = {
   /** The connection key from the pcp.gg dashboard. */
   key: string
@@ -52,12 +72,18 @@ export type ConnectorOptions = {
   /** PCP's HTTP listener (port 80, or 8080), for Let's Encrypt's challenge. */
   http: ConnectorTargetSource
   onStatus?: (status: ConnectorStatus) => void
+  /** Called when a connection or an attempt ends, other than by `stop()`. */
+  onConnectionEnd?: (end: ConnectionEnd) => void
   log?: (message: string) => void
   /** Identifies the connector to the relay; never carries anything personal. */
   client?: string
   /** For tests. */
   WebSocket?: typeof WebSocket
   backoff?: { firstMs: number; maxMs: number }
+  /**
+   * How often to ping the relay: 5 seconds by default. A connection is given
+   * up after three pings with no word back, at the moment the fourth is due.
+   */
   pingIntervalMs?: number
 }
 
@@ -80,8 +106,13 @@ const CLOSE_MESSAGES: Record<number, string> = {
 
 /** How long an attempt may take, from dialling to the relay's `ready`. */
 const ATTEMPT_TIMEOUT_MS = 20_000
-/** How many ping intervals may pass without a word from the relay. */
-const SILENT_INTERVALS = 2
+const PING_INTERVAL_MS = 5_000
+/**
+ * How many pings may go without a word from the relay. With the interval
+ * above, a stall of up to 15 seconds is always sat out, and a dead connection
+ * is given up within 20.
+ */
+const MAX_UNANSWERED_PINGS = 3
 /** How long stopping waits for the relay to answer the close. */
 const STOP_TIMEOUT_MS = 3_000
 
@@ -93,7 +124,7 @@ export function startConnector(options: ConnectorOptions): Connector {
     firstMs: 1_000,
     maxMs: 60_000,
   }
-  const pingIntervalMs = options.pingIntervalMs ?? 25_000
+  const pingIntervalMs = options.pingIntervalMs ?? PING_INTERVAL_MS
 
   let status: ConnectorStatus = { state: "connecting", hostnames: [] }
   let stopped = false
@@ -132,6 +163,8 @@ export function startConnector(options: ConnectorOptions): Connector {
     let ready = false
     let ended = false
     let pingTimer: NodeJS.Timeout | undefined
+    let unansweredPings = 0
+    let heardAt = performance.now()
 
     const mux = new Mux(
       {
@@ -145,6 +178,9 @@ export function startConnector(options: ConnectorOptions): Connector {
           const target = typeof source === "function" ? source() : source
 
           if (!target) {
+            // Nothing else listens to this stream, and an error nobody
+            // listens for would end the process.
+            stream.on("error", () => {})
             stream.destroy(new Error(`PCP's ${portName(meta.port)} is closed`))
             return
           }
@@ -166,7 +202,7 @@ export function startConnector(options: ConnectorOptions): Connector {
      * when the network is gone and it may never come. From then on nothing
      * the socket does counts, as another one may have taken its place.
      */
-    const end = (code?: number) => {
+    const end = (reason: ConnectionEnd["reason"], code?: number) => {
       if (ended) {
         return
       }
@@ -174,7 +210,8 @@ export function startConnector(options: ConnectorOptions): Connector {
       ended = true
       current = null
       clearInterval(pingTimer)
-      clearTimeout(watchdog)
+      clearTimeout(attemptTimer)
+      const streams = mux.size
       mux.close("pcp.gg connection closed")
 
       if (stopped) {
@@ -182,6 +219,24 @@ export function startConnector(options: ConnectorOptions): Connector {
         setStatus({ state: "stopped", hostnames: [] })
         stoppedResolve?.()
         return
+      }
+
+      const silentMs = Math.round(performance.now() - heardAt)
+      log(
+        `Connection ended: ${reason}${code === undefined ? "" : ` (code ${code})`}, ` +
+          `${silentMs} ms after the last word from pcp.gg, ${streams} streams open`,
+      )
+
+      try {
+        options.onConnectionEnd?.({
+          reason,
+          code,
+          wasOnline: ready,
+          silentMs,
+          streams,
+        })
+      } catch {
+        // Diagnostics must never keep the connector from reconnecting.
       }
 
       const message =
@@ -200,15 +255,29 @@ export function startConnector(options: ConnectorOptions): Connector {
       scheduleRetry(message)
     }
 
-    const giveUp = () => {
-      log("pcp.gg is not answering")
-      end()
+    const giveUp = (reason: "silent" | "timeout") => {
+      end(reason)
       socket.close()
     }
 
-    // Until the relay is ready this limits the attempt; after that, silence.
-    let watchdog = setTimeout(giveUp, ATTEMPT_TIMEOUT_MS)
-    current = { socket, end }
+    // Limits the attempt, until the relay is ready; after that, pings do.
+    const attemptTimer = setTimeout(() => giveUp("timeout"), ATTEMPT_TIMEOUT_MS)
+    current = { socket, end: () => end("closed") }
+
+    /**
+     * Counts pings rather than time: when this process itself was held up,
+     * one tick runs and then what arrived meanwhile is read, so a connection
+     * that is fine is not taken for a dead one.
+     */
+    const ping = () => {
+      if (ready && unansweredPings >= MAX_UNANSWERED_PINGS) {
+        giveUp("silent")
+        return
+      }
+
+      unansweredPings += 1
+      socket.send('{"type":"ping"}')
+    }
 
     socket.addEventListener("open", () => {
       if (ended) {
@@ -224,10 +293,7 @@ export function startConnector(options: ConnectorOptions): Connector {
         }),
       )
 
-      pingTimer = setInterval(
-        () => socket.send('{"type":"ping"}'),
-        pingIntervalMs,
-      )
+      pingTimer = setInterval(ping, pingIntervalMs)
     })
 
     socket.addEventListener("message", (event: MessageEvent) => {
@@ -235,9 +301,8 @@ export function startConnector(options: ConnectorOptions): Connector {
         return
       }
 
-      if (ready) {
-        watchdog.refresh()
-      }
+      unansweredPings = 0
+      heardAt = performance.now()
 
       if (typeof event.data !== "string") {
         try {
@@ -254,8 +319,7 @@ export function startConnector(options: ConnectorOptions): Connector {
       if (message?.type === "ready") {
         ready = true
         attempt = 0
-        clearTimeout(watchdog)
-        watchdog = setTimeout(giveUp, pingIntervalMs * SILENT_INTERVALS)
+        clearTimeout(attemptTimer)
         log(`Online at ${message.hostnames.join(", ")}`)
         setStatus({ state: "online", hostnames: message.hostnames })
       }
@@ -265,7 +329,9 @@ export function startConnector(options: ConnectorOptions): Connector {
       // A close event follows, and carries what there is to say.
     })
 
-    socket.addEventListener("close", (event: CloseEvent) => end(event.code))
+    socket.addEventListener("close", (event: CloseEvent) =>
+      end("closed", event.code),
+    )
   }
 
   connect()
