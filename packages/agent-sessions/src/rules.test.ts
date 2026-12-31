@@ -80,6 +80,19 @@ describe("starts", () => {
     )
   })
 
+  it("say minimal only when it is asked for, and then without connectors", () => {
+    const ok = { repo: "kaperkunde/pcp", task: "Go" }
+    expect(startSpec({ ...ok, minimal: false })).toEqual(startSpec(ok))
+    expect(startSpec({ ...ok, minimal: true })).toEqual({
+      ...startSpec(ok),
+      connectors: false,
+      minimal: true,
+    })
+    expect(() => startSpec({ ...ok, minimal: true, connectors: true })).toThrow(
+      expect.objectContaining({ code: "refused" }),
+    )
+  })
+
   it("take extra repositories without repeats, up to the provider's limit", () => {
     const spec = startSpec({
       repo: "kaperkunde/pcp",

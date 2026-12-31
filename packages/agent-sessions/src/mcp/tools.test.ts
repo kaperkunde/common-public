@@ -86,11 +86,13 @@ describe("sessionTools", () => {
     const plain = await callSessionTool(tools, "start_session", {
       ...start,
       connectors: false,
+      minimal: false,
       extra_repos: [],
     })
     expect(plain.isError ?? false).toBe(false)
     for (const asked of [
       { connectors: true },
+      { minimal: true },
       { extra_repos: ["kaperkunde/other"] },
     ]) {
       const r = await callSessionTool(tools, "start_session", {
@@ -129,6 +131,42 @@ describe("sessionTools", () => {
     })
     expect(withPcp.structuredContent).toMatchObject({ connectors: ["PCP"] })
   })
+
+  it.each([true, false])(
+    "hands minimal to the backend without connectors, whose default is %s",
+    async (byDefault) => {
+      const h = fakeHarness()
+      const tools = sessionTools({
+        ...h.backend,
+        connectors: { default: byDefault },
+      })
+      const start = { repo: "kaperkunde/pcp", task: "Fix it" }
+      const schema = tools
+        .find((t) => t.name === "start_session")!
+        .inputSchema() as { properties: Record<string, { default?: unknown }> }
+      expect(schema.properties.connectors!.default).toBe(byDefault)
+      for (const asked of [{}, { minimal: false }, { minimal: true }])
+        await callSessionTool(tools, "start_session", { ...start, ...asked })
+      const plain = {
+        repos: [{ repo: start.repo, branch: "main" }],
+        task: start.task,
+        title: start.task,
+        connectors: byDefault,
+      }
+      expect(h.starts()).toEqual([
+        plain,
+        plain,
+        { ...plain, connectors: false, minimal: true },
+      ])
+      const both = await callSessionTool(tools, "start_session", {
+        ...start,
+        minimal: true,
+        connectors: true,
+      })
+      expect(both.isError).toBe(true)
+      expect(h.starts()).toHaveLength(3)
+    },
+  )
 
   it("answers each error with its code, and a fault without its words", async () => {
     const h = fakeHarness()

@@ -41,6 +41,7 @@ export function specBackend(): SessionBackend {
     prompts: { pending: never, input: never, respond: never },
     priority: true,
     connectors: { default: false },
+    minimal: true,
     background: { move: never },
     archive: { archive: never, unarchive: never },
     titles: { set: never },

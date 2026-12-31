@@ -386,9 +386,12 @@ export function sessionTools(
             }),
         ...(backend.connectors
           ? {
+              // The default is only described here and filled in by run: a
+              // minimal start must tell a left out argument from true.
               connectors: z
                 .boolean()
-                .default(backend.connectors.default)
+                .optional()
+                .meta({ default: backend.connectors.default })
                 .describe(
                   `Whether it gets the owner's connectors (MCP servers such as PCP). Default ${backend.connectors.default}.`,
                 ),
@@ -400,6 +403,24 @@ export function sessionTools(
                 .optional()
                 .describe(
                   "This provider gives a session no connectors: leave it out, or false.",
+                ),
+            }),
+        ...(backend.minimal
+          ? {
+              minimal: z
+                .boolean()
+                .default(false)
+                .describe(
+                  "Start it with only the built-in tools for code, shell and Git: no MCP tools (so no connectors), and none of the owner's synced skills or plugins. The answer's note says what could not be left out. Default false.",
+                ),
+            }
+          : // Takes only false, which asks for nothing (rule 6).
+            {
+              minimal: z
+                .literal(false)
+                .optional()
+                .describe(
+                  "This provider cannot start a session with fewer tools: leave it out, or false.",
                 ),
             }),
         title: title
@@ -476,6 +497,7 @@ export function sessionTools(
         const a = args as typeof args & {
           extra_repos?: string[]
           connectors?: boolean
+          minimal?: boolean
           environment_id?: string
           model?: string
         }
@@ -488,9 +510,13 @@ export function sessionTools(
             extraRepos: a.extra_repos ?? [],
             ...(a.title !== undefined ? { title: a.title } : {}),
             // Without the capability only false gets here: nothing to say.
-            ...(backend.connectors && a.connectors !== undefined
-              ? { connectors: a.connectors }
+            ...(backend.connectors
+              ? {
+                  connectors:
+                    a.connectors ?? (!a.minimal && backend.connectors.default),
+                }
               : {}),
+            ...(a.minimal ? { minimal: true } : {}),
             ...(a.environment_id !== undefined
               ? { environmentId: a.environment_id }
               : {}),

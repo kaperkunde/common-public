@@ -100,6 +100,18 @@ describe("the HTTP door", () => {
     expect((await r.json()).error.code).toBe("unsupported")
   })
 
+  it("starts a minimal session, and answers 400 without the capability", async () => {
+    const { h, post } = door()
+    const start = { repo: "kaperkunde/pcp", task: "Go", minimal: true }
+    expect((await post("/sessions", start)).status).toBe(200)
+    expect(h.starts()).toMatchObject([{ minimal: true, connectors: false }])
+    const both = await post("/sessions", { ...start, connectors: true })
+    expect(both.status).toBe(422)
+    const core = door(coreOf(h.backend))
+    expect((await core.post("/sessions", start)).status).toBe(400)
+    expect(h.starts()).toHaveLength(1)
+  })
+
   it("names the session a failed start left, and never starts again", async () => {
     const { h } = door()
     let starts = 0

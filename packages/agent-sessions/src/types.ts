@@ -289,9 +289,17 @@ export type StartSpec = {
   title: string
   /**
    * Whether it gets the owner's connectors (MCP servers such as PCP).
-   * Undefined: the provider's default. True only with `connectors`.
+   * Undefined: the provider's default. True only with `connectors`, and
+   * always false with `minimal`.
    */
   connectors?: boolean
+  /**
+   * Only the built-in tools for code, shell and Git: no MCP tools, none of
+   * the owner's synced skills or plugins and, where the provider can, no
+   * CLAUDE.md of the extra repositories. Left out when it is not asked for;
+   * only with the `minimal` capability.
+   */
+  minimal?: true
   environmentId?: string
   /** Only with the `models` capability. */
   model?: string

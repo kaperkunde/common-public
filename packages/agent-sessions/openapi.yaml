@@ -100,6 +100,7 @@ paths:
                         - signin
                         - priority
                         - connectors
+                        - minimal
                         - background
                     description: What it can do beyond the core; a tool needing another is not served.
                   limits:
@@ -333,6 +334,10 @@ paths:
                 connectors:
                   default: false
                   description: Whether it gets the owner's connectors (MCP servers such as PCP). Default false.
+                  type: boolean
+                minimal:
+                  default: false
+                  description: "Start it with only the built-in tools for code, shell and Git: no MCP tools (so no connectors), and none of the owner's synced skills or plugins. The answer's note says what could not be left out. Default false."
                   type: boolean
                 title:
                   description: "Its title, one line. Left out: the task's first words."
