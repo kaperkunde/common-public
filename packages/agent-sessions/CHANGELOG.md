@@ -1,5 +1,25 @@
 # @kaperkunde/agent-sessions
 
+## 0.4.0
+
+### Minor Changes
+
+- c14547e: `DEFAULT_LIMITS.task_chars` and `DEFAULT_LIMITS.message_chars` are 64,000
+  characters instead of 20,000, so `start_session` and `send_message` take longer
+  texts, and `provider_info` says so. A provider that sets `limits` keeps what it
+  set. One that does not has the higher limits with this version: if it hands the
+  text on in a way that takes less (a request body under 200,000 bytes, or a
+  command line argument, at most 128 KiB on Linux), set `limits.task_chars` and
+  `limits.message_chars` lower.
+
+### Patch Changes
+
+- 835e625: Say what a session's `branch` means: the branch it pushed or is set to push to,
+  never the one it started from, and null while none is known. `pending_note` also
+  says when a provider could not check whether the session pushed. Only
+  descriptions change, no fields or types. A provider that reports the start
+  branch there should answer null instead.
+
 ## 0.3.0
 
 ### Minor Changes
