@@ -15,8 +15,12 @@ choice or a test setting changes in one place.
 The Renovate preset lives in this repository at `renovate/default.json`:
 `"extends": ["github>kaperkunde/common-public//renovate/default"]`.
 
-A preinstalled Chromium is named by `PLAYWRIGHT_CHROMIUM_EXECUTABLE`
-(`PW_CHROMIUM_PATH` is still read).
+The Playwright preset launches a preinstalled Chromium when the machine has
+one: the file `chromium` in `PLAYWRIGHT_BROWSERS_PATH`, as cloud sandboxes have
+it, without any setup. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` names another one
+(`PW_CHROMIUM_PATH` is still read); set it to an empty string to use the browser
+Playwright downloaded. A project for Firefox or WebKit needs its own
+`launchOptions` (`use: { launchOptions: {} }`) on such a machine.
 
 ESLint presets need `eslint` 10, `eslint-config-next` 16 and
 `eslint-config-prettier` installed in the app; the Vitest and Playwright

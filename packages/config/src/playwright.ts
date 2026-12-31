@@ -1,16 +1,29 @@
+import { statSync } from "node:fs"
+import { join } from "node:path"
+
 import type { PlaywrightTestConfig } from "@playwright/test"
 
 /**
  * Where a preinstalled Chromium is, when the machine has one (cloud sandboxes
- * do, and cannot download Playwright's). One variable everywhere:
- * PLAYWRIGHT_CHROMIUM_EXECUTABLE. The old per-app names are still read.
+ * do, and cannot download Playwright's). PLAYWRIGHT_CHROMIUM_EXECUTABLE names
+ * it; the old per-app name is still read. With neither set, it is the
+ * `chromium` that a sandbox puts beside the browsers in
+ * PLAYWRIGHT_BROWSERS_PATH: Playwright itself only looks there for the exact
+ * revision it was released with, and never makes a file of that name. A
+ * variable set to nothing turns that search off.
  */
 export function chromiumExecutable(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const value =
-    env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ?? env.PW_CHROMIUM_PATH ?? undefined
-  return value?.trim() || undefined
+  const named = env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ?? env.PW_CHROMIUM_PATH
+  if (named !== undefined) return named.trim() || undefined
+
+  const browsers = env.PLAYWRIGHT_BROWSERS_PATH?.trim()
+  if (!browsers) return undefined
+  const preinstalled = join(browsers, "chromium")
+  return statSync(preinstalled, { throwIfNoEntry: false })?.isFile()
+    ? preinstalled
+    : undefined
 }
 
 /**
