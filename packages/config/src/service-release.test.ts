@@ -1,7 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { delimiter, dirname, join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { parse } from "yaml"
 
 import {
@@ -49,6 +55,8 @@ const registry = (
     prints?: (yaml: string) => string
     checkFails?: boolean
     newDigests?: boolean
+    /** How often each image's lookup fails before it succeeds, and with what. */
+    late?: { times: number; error: (image: string) => string }
   } = {},
 ) => {
   const tags: Record<string, string> = {
@@ -59,11 +67,16 @@ const registry = (
   const calls: { line: string; env?: Record<string, string> }[] = []
   let built = { dockerfile: "", yaml: "" }
   let work = ""
+  const lookups: Record<string, number> = {}
   const run: Exec = (command, args, { env } = {}) => {
     const line = [command, ...args].join(" ")
     calls.push({ line, env })
     const last = args.at(-1)!
     if (line.startsWith("docker buildx imagetools inspect")) {
+      lookups[last] = (lookups[last] ?? 0) + 1
+      if (options.late && lookups[last] <= options.late.times) {
+        throw new ServiceReleaseError(options.late.error(last))
+      }
       const found = last.includes("@") ? last.split("@")[1] : tags[last]
       if (!found) throw new ServiceReleaseError(`no ${last}`)
       const platform = { os: "linux", architecture: "amd64" }
@@ -119,6 +132,7 @@ const registry = (
     run,
     tags,
     calls,
+    lookups,
     built: () => built,
     work: () => work,
     line: (start: string) => calls.find((call) => call.line.startsWith(start)),
@@ -241,6 +255,81 @@ describe("releaseService", () => {
     const docker = registry({ newDigests: true })
     expect(() => release(docker)).toThrow(/latest is .*, not /)
     expect(docker.tags[`${REPO}:pcp-service`]).toBe(OLD)
+  })
+
+  // As buildx words them, after what the command runner puts before them.
+  const FAILED = "docker buildx imagetools inspect failed (1): ERROR: "
+  const notFound = (image: string) => `${FAILED}${image}: not found`
+
+  it("looks again for every image the registry does not show yet", () => {
+    for (const error of [
+      notFound,
+      () =>
+        `${FAILED}httpReadSeeker: failed open: content at https://${REPO}/manifests/${IMAGE} not found: not found\n`,
+    ]) {
+      const docker = registry({ late: { times: 2, error } })
+      const waits: number[] = []
+      const lines: string[] = []
+      release(docker, {
+        wait: (milliseconds) => waits.push(milliseconds),
+        log: (line) => lines.push(line),
+      })
+      expect(docker.lookups).toEqual({
+        [`${REPO}:sha-${COMMIT}`]: 3,
+        [`${REPO}:pcp-service-sha-${COMMIT}`]: 3,
+        [`${REPO}:latest`]: 3,
+        [`${REPO}:pcp-service`]: 3,
+      })
+      expect(waits.slice(0, 2)).toEqual([1_000, 2_000])
+      expect(lines[0]).toContain(`does not show ${REPO}:sha-${COMMIT} yet`)
+      expect(docker.tags[`${REPO}:pcp-service`]).toBe(DEFINITION)
+    }
+  })
+
+  it("gives up on an image that stays away, with what the registry said", () => {
+    const docker = registry({ late: { times: Infinity, error: notFound } })
+    let waited = 0
+    expect(() =>
+      release(docker, { wait: (milliseconds) => (waited += milliseconds) }),
+    ).toThrow(notFound(`${REPO}:sha-${COMMIT}`))
+    expect(waited).toBe(30_000)
+    expect(docker.line("docker buildx build")).toBeUndefined()
+  })
+
+  it("does not look again after any other error", () => {
+    for (const error of [
+      "unexpected status from HEAD request to https://registry.example: 403 Forbidden",
+      "unexpected status from HEAD request to https://registry.example: 500 Internal Server Error",
+      'exec: "docker-credential-x": executable file not found in $PATH',
+    ]) {
+      const docker = registry({
+        late: { times: 1, error: () => FAILED + error },
+      })
+      const wait = vi.fn()
+      expect(() => release(docker, { wait })).toThrow(error)
+      expect(wait).not.toHaveBeenCalled()
+      expect(docker.calls).toHaveLength(1)
+    }
+  })
+
+  describe("with a real command", () => {
+    afterEach(() => vi.unstubAllEnvs())
+
+    it("reads from its error output that the image is not found", () => {
+      const bin = join(mkdtempSync(join(tmpdir(), "kk-service-")), "bin")
+      mkdirSync(bin)
+      writeFileSync(
+        join(bin, "docker"),
+        '#!/bin/sh\nfor last; do :; done\necho "ERROR: $last: not found" >&2\nexit 1\n',
+        { mode: 0o755 },
+      )
+      vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`)
+      const wait = vi.fn()
+      expect(() => release(registry(), { run: undefined, wait })).toThrow(
+        notFound(`${REPO}:sha-${COMMIT}`),
+      )
+      expect(wait).toHaveBeenCalledTimes(5)
+    })
   })
 
   it("refuses bad input before it runs anything", () => {

@@ -77,41 +77,83 @@ export type Exec = (
     env?: Record<string, string>
     /** Show the output instead of returning it. */
     show?: boolean
+    /** Put what a failing command says in the error's message instead of showing it. */
+    quiet?: boolean
   },
 ) => string
 
-const exec: Exec = (command, args, { env, show } = {}) => {
+const exec: Exec = (command, args, { env, show, quiet } = {}) => {
   try {
     return (
       execFileSync(command, args, {
         encoding: "utf8",
         env: { ...process.env, ...env },
         maxBuffer: 64 * 1024 * 1024,
-        stdio: ["ignore", show ? "inherit" : "pipe", "inherit"],
+        stdio: [
+          "ignore",
+          show ? "inherit" : "pipe",
+          quiet ? "pipe" : "inherit",
+        ],
       }) ?? ""
     )
   } catch (error) {
-    const { status, code } = error as { status?: number; code?: string }
+    const { status, code, stderr } = error as {
+      status?: number
+      code?: string
+      stderr?: string | null
+    }
+    const said = stderr?.trim()
     throw new ServiceReleaseError(
-      `${command} ${args.slice(0, 3).join(" ")} failed (${status ?? code})`,
+      `${command} ${args.slice(0, 3).join(" ")} failed (${status ?? code})${said ? `: ${said}` : ""}`,
     )
   }
 }
 
 type Platform = { os?: string; architecture?: string; variant?: string }
 
+type Wait = (milliseconds: number) => void
+
+const sleep: Wait = (milliseconds) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
+}
+
+/** The waits between lookups of an image the registry does not show yet: 30 seconds in all. */
+const LOOKUP_WAITS = [1_000, 2_000, 4_000, 8_000, 15_000]
+
+/**
+ * Looks an image up. A registry can take a moment to show what it has just
+ * accepted, so "not found" is asked again for a while; any other error is final.
+ */
+const lookUp = (
+  run: Exec,
+  image: string,
+  wait: Wait,
+  log: (line: string) => void,
+): string => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return run(
+        "docker",
+        ["buildx", "imagetools", "inspect", "--format", "{{json .}}", image],
+        { quiet: true },
+      )
+    } catch (error) {
+      const pause = LOOKUP_WAITS[attempt]
+      // How buildx ends its message for a 404.
+      const notFound =
+        error instanceof Error && /: not found\s*$/.test(error.message)
+      if (!notFound || pause === undefined) throw error
+      log(
+        `The registry does not show ${image} yet; looking again in ${pause / 1_000} s`,
+      )
+      wait(pause)
+    }
+  }
+}
+
 /** What the registry has for an image: its digest and the platforms it runs on. */
-const inspect = (run: Exec, image: string) => {
-  const { manifest, image: config } = JSON.parse(
-    run("docker", [
-      "buildx",
-      "imagetools",
-      "inspect",
-      "--format",
-      "{{json .}}",
-      image,
-    ]),
-  ) as {
+const readInspection = (image: string, output: string) => {
+  const { manifest, image: config } = JSON.parse(output) as {
     manifest: { digest: string; manifests?: { platform?: Platform }[] }
     image?: Platform
   }
@@ -156,6 +198,8 @@ export type ServiceReleaseOptions = {
   log?: (line: string) => void
   /** Runs commands, for tests; default the real ones. */
   run?: Exec
+  /** Waits between lookups, for tests; default really waits. */
+  wait?: (milliseconds: number) => void
 }
 
 export type ServiceReleaseResult = {
@@ -182,7 +226,10 @@ export const releaseService = (
     check,
     log = () => {},
     run = exec,
+    wait = sleep,
   } = options
+  const find = (image: string) =>
+    readInspection(image, lookUp(run, image, wait, log))
   const { repository } = parseImage(options.image)
   const ownTag = `${definitionTag}-sha-${commit}`
   if (!/^[0-9a-f]{7,64}$/.test(commit)) {
@@ -204,7 +251,7 @@ export const releaseService = (
     throw new ServiceReleaseError(`Cannot read ${source}`)
   }
 
-  const { digest, platforms } = inspect(run, options.image)
+  const { digest, platforms } = find(options.image)
   const image = `${repository}@${digest}`
   const pinned = pinServiceDefinition(text, image)
   const definitionRef = `${repository}:${ownTag}`
@@ -246,7 +293,7 @@ export const releaseService = (
       ],
       { show: true },
     )
-    const definition = `${repository}@${inspect(run, definitionRef).digest}`
+    const definition = `${repository}@${find(definitionRef).digest}`
 
     // As an owner gets it: from the registry, without this job's sign-in.
     const published = run(
@@ -284,7 +331,7 @@ export const releaseService = (
         `${repository}:${tag}`,
         target,
       ])
-      const moved = `${repository}@${inspect(run, `${repository}:${tag}`).digest}`
+      const moved = `${repository}@${find(`${repository}:${tag}`).digest}`
       if (moved !== target) {
         throw new ServiceReleaseError(
           `${repository}:${tag} is ${moved}, not ${target}`,
