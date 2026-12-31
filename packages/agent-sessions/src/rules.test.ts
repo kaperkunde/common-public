@@ -46,8 +46,11 @@ describe("capabilities", () => {
     ).toMatchObject({
       provider: "fake",
       capabilities: [],
-      limits: { extra_repos: 0, task_chars: 20000 },
+      limits: { extra_repos: 0, task_chars: 64_000, message_chars: 64_000 },
     })
+    expect(
+      providerInfo({ ...backend, limits: { task_chars: 5000 } }).limits,
+    ).toMatchObject({ task_chars: 5000, message_chars: 64_000 })
   })
 
   it("of each known provider are known capabilities", () => {
