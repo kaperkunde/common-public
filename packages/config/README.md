@@ -93,6 +93,10 @@ the job's sign-in, compares it, and runs `--check`. Only after all that do
 `latest` and, last, `pcp-service` move. If anything fails before that, both
 still name the previous release.
 
+A registry can take a moment to show an image it has just accepted. When a lookup
+answers "not found", the step looks again for up to 30 seconds; any other error
+stops it at once.
+
 | Option             | Default                 | What it is                                                                                                                                          |
 | ------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--image`          | required                | The pushed image, `repository:tag` or `repository@sha256:digest`                                                                                    |
