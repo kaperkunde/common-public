@@ -29,7 +29,9 @@ import type { Directory, OnlineTunnel } from "./directory.ts"
  *
  * Nothing is logged per connection: not who connected, not where from, not
  * how much. The one thing counted is `onTraffic`'s bytes per device, which
- * the app may total per day. Tunnels coming and going are logged by device id.
+ * the app may total per day. Tunnels coming and going are logged by device id;
+ * one that goes, also with how long it had been silent and how many streams it
+ * had open, to find out why tunnels drop.
  */
 
 export type Target = { host: string; port: number }
@@ -66,6 +68,8 @@ type Tunnel = {
   generation: number
   hostnames: string[]
   connectedAt: Date
+  /** When the connector last sent anything, by `performance.now()`. */
+  heardAt: number
   ws: WebSocket
   mux: Mux
 }
@@ -140,6 +144,24 @@ export function createRelay(options: RelayOptions): Relay {
       options.onTraffic(deviceId, { toPcp, fromPcp })
     } catch {
       // A counter must never break a connection.
+    }
+  }
+
+  /**
+   * Takes a tunnel out of use: no name leads to it, and its streams end. Not
+   * left to its socket's close event, which a dead connection holds back.
+   */
+  const retire = (tunnel: Tunnel) => {
+    tunnel.mux.close()
+
+    for (const name of tunnel.hostnames) {
+      if (routes.get(name) === tunnel) {
+        routes.delete(name)
+      }
+    }
+
+    if (byDevice.get(tunnel.deviceId) === tunnel) {
+      byDevice.delete(tunnel.deviceId)
     }
   }
 
@@ -222,6 +244,15 @@ export function createRelay(options: RelayOptions): Relay {
   const acceptTunnel = (ws: WebSocket) => {
     let tunnel: Tunnel | null = null
     let alive = true
+    let silent = false
+
+    const heard = () => {
+      alive = true
+
+      if (tunnel) {
+        tunnel.heardAt = performance.now()
+      }
+    }
 
     const helloTimer = setTimeout(
       () => ws.close(CloseCode.Protocol, "No hello"),
@@ -230,6 +261,7 @@ export function createRelay(options: RelayOptions): Relay {
 
     const pingTimer = setInterval(() => {
       if (!alive) {
+        silent = true
         ws.terminate()
         return
       }
@@ -238,13 +270,11 @@ export function createRelay(options: RelayOptions): Relay {
       ws.ping()
     }, options.pingIntervalMs ?? 30_000)
 
-    ws.on("pong", () => {
-      alive = true
-    })
+    ws.on("pong", heard)
 
     ws.on("error", () => {})
 
-    ws.on("close", () => {
+    ws.on("close", (code) => {
       clearTimeout(helloTimer)
       clearInterval(pingTimer)
 
@@ -252,17 +282,15 @@ export function createRelay(options: RelayOptions): Relay {
         return
       }
 
-      tunnel.mux.close()
-
-      for (const name of tunnel.hostnames) {
-        if (routes.get(name) === tunnel) {
-          routes.delete(name)
-        }
-      }
-
+      // One that was replaced is retired already.
       if (byDevice.get(tunnel.deviceId) === tunnel) {
-        byDevice.delete(tunnel.deviceId)
-        log("tunnel.down", { device: tunnel.deviceId })
+        log("tunnel.down", {
+          device: tunnel.deviceId,
+          reason: silent ? "silent" : "closed",
+          code,
+          ...lastSeen(tunnel),
+        })
+        retire(tunnel)
         reportSoon()
       }
     })
@@ -270,7 +298,7 @@ export function createRelay(options: RelayOptions): Relay {
     let authorizing = false
 
     ws.on("message", (data: Buffer, isBinary: boolean) => {
-      alive = true
+      heard()
 
       if (tunnel && isBinary) {
         try {
@@ -329,12 +357,20 @@ export function createRelay(options: RelayOptions): Relay {
           const previous = byDevice.get(authorization.deviceId)
 
           if (previous) {
+            // Long silent: its connection had died. Not silent: another
+            // connector may be using the same key.
+            log("tunnel.replaced", {
+              device: previous.deviceId,
+              ...lastSeen(previous),
+            })
+            retire(previous)
             previous.ws.close(CloseCode.Replaced, "Connected again elsewhere")
           }
 
           tunnel = {
             ...authorization,
             connectedAt: new Date(),
+            heardAt: performance.now(),
             ws,
             mux: new Mux(
               {
@@ -546,5 +582,13 @@ export function createRelay(options: RelayOptions): Relay {
       )
       wss.close()
     },
+  }
+}
+
+/** What the log says of a tunnel that goes, taken before its streams end. */
+function lastSeen(tunnel: Tunnel): { silentMs: number; streams: number } {
+  return {
+    silentMs: Math.round(performance.now() - tunnel.heardAt),
+    streams: tunnel.mux.size,
   }
 }
