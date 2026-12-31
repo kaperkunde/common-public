@@ -1,7 +1,7 @@
 {
   "name": "@kaperkunde/config",
   "version": "1.1.0",
-  "description": "Shared ESLint, Prettier, TypeScript, Vitest, Playwright and lint-staged presets for Kaperkunde's Next.js apps.",
+  "description": "Shared ESLint, Prettier, TypeScript, Vitest, Playwright and lint-staged presets for Kaperkunde's Next.js apps, deploy templates and the release step for PCP services.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -43,10 +43,15 @@
       "types": "./dist/scaffold.d.mts",
       "import": "./dist/scaffold.mjs",
       "default": "./dist/scaffold.mjs"
+    },
+    "./service-release": {
+      "types": "./dist/service-release.d.mts",
+      "import": "./dist/service-release.mjs",
+      "default": "./dist/service-release.mjs"
     }
   },
   "scripts": {
-    "build": "tsdown src/vitest.ts src/playwright.ts src/scaffold.ts src/scaffold-cli.ts --format esm --dts --clean",
+    "build": "tsdown src/vitest.ts src/playwright.ts src/scaffold.ts src/scaffold-cli.ts src/service-release.ts src/service-release-cli.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
@@ -90,6 +95,7 @@
     "provenance": true
   },
   "bin": {
-    "kk-scaffold": "./dist/scaffold-cli.mjs"
+    "kk-scaffold": "./dist/scaffold-cli.mjs",
+    "kk-service-release": "./dist/service-release-cli.mjs"
   }
 }

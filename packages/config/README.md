@@ -62,3 +62,50 @@ jobs:
 
 Inputs: `runner`, `node-version-file`, `working-directory`, `run-lint`,
 `run-format`, `run-typecheck`, `run-test`, `run-build`, `build-env`.
+
+## Releasing a PCP service
+
+A PCP service definition pins its image by digest, which exists only after the
+build, so a definition kept in the repository is always one release behind.
+`kk-service-release` publishes a copy pinned to the image just pushed, beside
+that image. Its owner reads it with:
+
+```bash
+docker run --rm ghcr.io/<owner>/<service>:pcp-service
+```
+
+The service needs Docker with buildx and Node 24 in its workflow, not a
+`package.json`. Push the image as `sha-<commit>` only and leave the tags people
+follow to this step:
+
+```yaml
+concurrency: { group: release, cancel-in-progress: false } # one at a time, so the tags belong together
+# permissions: contents: read, packages: write
+steps:
+  # checkout, setup-node, setup-buildx, login, then build and push <image>:sha-<commit>, sign and attest it
+  - run: npx --yes --package @kaperkunde/config@<version> kk-service-release --image "$IMAGE:sha-$GITHUB_SHA"
+```
+
+It takes the image's digest and platforms from the registry, writes the
+definition with that digest, and publishes it as `pcp-service-sha-<commit>`: the
+same image with the definition on top, printing it. Then it pulls that without
+the job's sign-in, compares it, and runs `--check`. Only after all that do
+`latest` and, last, `pcp-service` move. If anything fails before that, both
+still name the previous release.
+
+| Option             | Default                 | What it is                                                                                                                                          |
+| ------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--image`          | required                | The pushed image, `repository:tag` or `repository@sha256:digest`                                                                                    |
+| `--commit`         | `GITHUB_SHA`            | The commit it was built from                                                                                                                        |
+| `--definition`     | `docs/pcp-service.yaml` | The service definition. Its one top-level `image` is replaced; comments that start a line are left out                                              |
+| `--tag`            | `latest`                | A tag of the image to move; repeat for more                                                                                                         |
+| `--definition-tag` | `pcp-service`           | The definition's tag                                                                                                                                |
+| `--check`          | none                    | A shell command that must succeed first, such as a test install. It gets `SERVICE_IMAGE` and `SERVICE_DEFINITION` (a file), and no registry sign-in |
+
+As step outputs it gives `image` and `definition`, both by digest, to sign or
+attest the definition too. The image must have `cat`, a platform the runner can
+run, and be public: a new package on GHCR is private, so make it public and run
+the job again when the first release stops at the read-back.
+
+`pinServiceDefinition(text, image)` and `releaseService(options)` from
+`@kaperkunde/config/service-release` do the same from code.
