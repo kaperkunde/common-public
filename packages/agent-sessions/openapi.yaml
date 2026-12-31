@@ -314,8 +314,8 @@ paths:
                 task:
                   type: string
                   minLength: 1
-                  maxLength: 20000
-                  description: "The task: the session's first message, up to 20000 characters."
+                  maxLength: 64000
+                  description: "The task: the session's first message, up to 64000 characters."
                 branch:
                   default: main
                   description: The branch of repo the session starts from. Default main.
@@ -1301,8 +1301,8 @@ paths:
                 message:
                   type: string
                   minLength: 1
-                  maxLength: 20000
-                  description: The message, up to 20000 characters.
+                  maxLength: 64000
+                  description: The message, up to 64000 characters.
                 interrupt_first:
                   default: false
                   description: "Stop the session's current turn before the message goes in. Default false. Only when the owner wants its current work stopped: a quiet working session is usually running a tool, not stuck."

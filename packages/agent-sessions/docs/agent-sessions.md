@@ -89,8 +89,8 @@ in `agentCapabilities._meta`. The object is what `provider_info` answers:
           "models"
         ],
         "limits": {
-          "task_chars": 20000,
-          "message_chars": 20000,
+          "task_chars": 64000,
+          "message_chars": 64000,
           "extra_repos": 10
         },
         "commands": null,

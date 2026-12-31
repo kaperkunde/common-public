@@ -318,10 +318,16 @@ export const OPERATIONS = [
 
 export type ToolName = (typeof OPERATIONS)[number]["tool"]
 
-/** The default most a call may carry. */
+/**
+ * The most a call may carry unless the provider says otherwise. 64,000
+ * characters are at most 192,000 bytes of UTF-8, so a call still fits a
+ * request body of 200,000 bytes, the smallest a known provider takes. A
+ * provider that hands the text on some narrower way (one command line argument
+ * is at most 128 KiB on Linux) sets its own `limits`.
+ */
 export const DEFAULT_LIMITS: Limits = {
-  task_chars: 20_000,
-  message_chars: 20_000,
+  task_chars: 64_000,
+  message_chars: 64_000,
   extra_repos: 10,
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { DEFAULT_LIMITS } from "../capabilities"
 import { coreOf } from "../conformance/contract"
 import { fakeHarness } from "../conformance/fake"
 import { BackendFailure, markStarted } from "../errors"
@@ -33,6 +34,21 @@ function door(backend?: SessionBackend) {
 }
 
 describe("the HTTP door", () => {
+  it("takes a task and a message of the longest default length, and no longer", async () => {
+    const { h, post } = door()
+    const id = h.addSession()
+    // Line breaks: each is two characters of JSON.
+    const longest = "x" + "\n".repeat(DEFAULT_LIMITS.task_chars - 1)
+    const start = (task: string) =>
+      post("/sessions", { repo: "kaperkunde/pcp", task })
+    const send = (message: string) =>
+      post(`/sessions/${id}/messages`, { message })
+    for (const call of [start, send]) {
+      expect((await call(longest)).ok).toBe(true)
+      expect((await call(longest + "x")).status).toBe(400)
+    }
+  })
+
   it("wants the bearer token", async () => {
     const { handle } = door()
     for (const authorization of [undefined, "Bearer wrong", "Basic x"]) {
