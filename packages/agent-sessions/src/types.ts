@@ -50,6 +50,10 @@ export type SessionDetail = Session & {
   environment_id: string | null
   environment_kind: string | null
   created_at: string | null
+  /**
+   * The branch it pushed, or is set to push to; never the one it started
+   * from. Null while none is known.
+   */
   branch: string | null
   model: string | null
   summary: string | null
@@ -149,7 +153,11 @@ export type PendingPrompt = {
   handle: unknown
 }
 
-/** What a session waits on: a prompt that can be read, or a note, or neither. */
+/**
+ * What a session waits on: a prompt that can be read, or a note, or neither.
+ * The note also says when it could not be checked whether the session pushed;
+ * it is shown only where there is no prompt to show.
+ */
 export type Waiting = { prompt?: PendingPrompt; note: string | null }
 
 /** The answer to a prompt. */

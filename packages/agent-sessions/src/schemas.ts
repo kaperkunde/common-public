@@ -127,7 +127,7 @@ export const PendingSchemas = {
     "The questions it waits on the owner to answer, if any: answer them with answer_question.",
   ),
   pending_note: nullableString(
-    "Set when the session waits on something that cannot be shown or answered here: what it is and where to answer it. Null otherwise.",
+    "Set when the session waits on something that cannot be shown or answered here: what it is and where to answer it. Also set when the provider could not check whether it pushed: that it could not, and why. Whether it waits is told by the state in session_status, not by this note. Null otherwise.",
   ),
 }
 
@@ -147,7 +147,9 @@ export const SessionDetailSchema = SessionSchema.extend({
   environment_id: nullableString("Its environment."),
   environment_kind: nullableString("Its environment's kind."),
   created_at: nullableString("When it was made."),
-  branch: nullableString("The branch it works on."),
+  branch: nullableString(
+    "The branch it pushed, or is set to push to; never the one it started from. Null while none is known. A name here does not say that anything was pushed yet.",
+  ),
   model: nullableString("Its model."),
   summary: nullableString(
     "A one-line summary written when a turn ends: of that turn, not of what it does now.",

@@ -328,6 +328,16 @@ state. Turns have no id of their own in v0: a `result` item ends each turn,
 and `seq` orders the items. A provider that has turn ids may add `turn_id`
 to items.
 
+A session's `branch` (`get_session`) is the branch it pushed, or is set to
+push to. It is never the one it started from, which is what `branch` of
+`start_session` names, and it is `null` while none is known: a provider that
+knows only the start branch answers `null`. A name does not say that
+anything was pushed yet. When a provider could not check whether the session
+pushed, `pending_note` says so, so that a `null` is not read as "nothing was
+pushed". A prompt that is shown comes first: the note is then `null`. So a
+note alone does not mean that the session waits; `session_status.state` says
+that.
+
 `recent` never holds thinking, tool inputs or tool results; `messages` are
 the session's own texts, newest first.
 
