@@ -10,7 +10,7 @@ Each has its own README:
 
 | Package                      | What it does                                                                                                                                    |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@kaperkunde/config`         | ESLint, Prettier, tsconfig, Vitest and Playwright presets; the Renovate preset                                                                  |
+| `@kaperkunde/config`         | ESLint, Prettier, tsconfig, Vitest and Playwright presets; the Renovate preset; deploy templates; the release step for PCP services             |
 | `@kaperkunde/legal`          | Rendering and pinning the `kaperkunde/legal` documents                                                                                          |
 | `@kaperkunde/pcpgg-protocol` | pcp.gg's tunnel protocol and connector                                                                                                          |
 | `@kaperkunde/security`       | Rate limits, client IP, safe redirects, secret boxes, boot checks, public-address fetches                                                       |
