@@ -1,5 +1,11 @@
 # @kaperkunde/mail
 
+## 0.6.0
+
+### Minor Changes
+
+- 762ce70: `smtpSettings` and `createMailer` read two more optional settings: `<PREFIX>_ENVELOPE_FROM`, the SMTP envelope's sender when it differs from the `From` header, and `<PREFIX>_TLS_SERVERNAME`, the name the server's certificate is checked against when it differs from the host. Unset, mail is sent as before.
+
 ## 0.5.1
 
 ### Patch Changes
