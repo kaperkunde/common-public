@@ -117,40 +117,6 @@ const sleep: Wait = (milliseconds) => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
 }
 
-/** The waits between lookups of an image the registry does not show yet: 30 seconds in all. */
-const LOOKUP_WAITS = [1_000, 2_000, 4_000, 8_000, 15_000]
-
-/**
- * Looks an image up. A registry can take a moment to show what it has just
- * accepted, so "not found" is asked again for a while; any other error is final.
- */
-const lookUp = (
-  run: Exec,
-  image: string,
-  wait: Wait,
-  log: (line: string) => void,
-): string => {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return run(
-        "docker",
-        ["buildx", "imagetools", "inspect", "--format", "{{json .}}", image],
-        { quiet: true },
-      )
-    } catch (error) {
-      const pause = LOOKUP_WAITS[attempt]
-      // How buildx ends its message for a 404.
-      const notFound =
-        error instanceof Error && /: not found\s*$/.test(error.message)
-      if (!notFound || pause === undefined) throw error
-      log(
-        `The registry does not show ${image} yet; looking again in ${pause / 1_000} s`,
-      )
-      wait(pause)
-    }
-  }
-}
-
 /** What the registry has for an image: its digest and the platforms it runs on. */
 const readInspection = (image: string, output: string) => {
   const { manifest, image: config } = JSON.parse(output) as {
@@ -176,6 +142,48 @@ const readInspection = (image: string, output: string) => {
     throw new ServiceReleaseError(`${image} names no platform it runs on`)
   }
   return { digest: manifest.digest, platforms: [...new Set(platforms)] }
+}
+
+/** The waits between lookups of an image the registry does not show as it is yet: 30 seconds in all. */
+const LOOKUP_WAITS = [1_000, 2_000, 4_000, 8_000, 15_000]
+
+/**
+ * Looks an image up. A registry can take a moment to show what it has just
+ * accepted, so "not found" is asked again for a while, and so is a digest other
+ * than `expected`. Any other error is final. Once the waits are used up it
+ * throws or returns what the registry said last, so compare the digest.
+ */
+const lookUp = (
+  run: Exec,
+  image: string,
+  wait: Wait,
+  log: (line: string) => void,
+  expected?: string,
+): ReturnType<typeof readInspection> => {
+  for (let attempt = 0; ; attempt++) {
+    const pause = LOOKUP_WAITS[attempt]
+    let problem: string
+    try {
+      const output = run(
+        "docker",
+        ["buildx", "imagetools", "inspect", "--format", "{{json .}}", image],
+        { quiet: true },
+      )
+      const found = readInspection(image, output)
+      if (!expected || found.digest === expected || pause === undefined) {
+        return found
+      }
+      problem = `still shows ${image} as ${found.digest}`
+    } catch (error) {
+      // How buildx ends its message for a 404.
+      const notFound =
+        error instanceof Error && /: not found\s*$/.test(error.message)
+      if (!notFound || pause === undefined) throw error
+      problem = `does not show ${image} yet`
+    }
+    log(`The registry ${problem}; looking again in ${pause / 1_000} s`)
+    wait(pause)
+  }
 }
 
 export type ServiceReleaseOptions = {
@@ -228,8 +236,8 @@ export const releaseService = (
     run = exec,
     wait = sleep,
   } = options
-  const find = (image: string) =>
-    readInspection(image, lookUp(run, image, wait, log))
+  const find = (image: string, expected?: string) =>
+    lookUp(run, image, wait, log, expected)
   const { repository } = parseImage(options.image)
   const ownTag = `${definitionTag}-sha-${commit}`
   if (!/^[0-9a-f]{7,64}$/.test(commit)) {
@@ -331,7 +339,11 @@ export const releaseService = (
         `${repository}:${tag}`,
         target,
       ])
-      const moved = `${repository}@${find(`${repository}:${tag}`).digest}`
+      const { digest: shown } = find(
+        `${repository}:${tag}`,
+        parseImage(target).digest,
+      )
+      const moved = `${repository}@${shown}`
       if (moved !== target) {
         throw new ServiceReleaseError(
           `${repository}:${tag} is ${moved}, not ${target}`,
