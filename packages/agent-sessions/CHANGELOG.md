@@ -1,5 +1,26 @@
 # @kaperkunde/agent-sessions
 
+## 0.7.0
+
+### Minor Changes
+
+- 91d4fd6: `provider_info` says whether a provider's environments hold repositories:
+  `limits.environment_repos` is the most `repos` that `create_environment` takes, 10
+  with `environments.repos` and 0 without. It is read from that member, so a backend
+  sets nothing more. A client should go by it and not by whether `create_environment`
+  has the argument, which is in every provider's schema now. In `ProviderInfoSchema`
+  it is optional: a provider on an older version leaves it out.
+- d331ba0: `create_environment` takes an optional `repos`: the GitHub repositories
+  (`owner/name`, at most 10) that the environment holds, over MCP, HTTP and ACP. A
+  backend opts in with the new optional member `environments.repos: true`, and its
+  `create` then gets them as `repos` in `EnvironmentSpec`, left out when none was
+  asked for. Without the member the argument takes only an empty list, and nothing
+  else changes.
+
+  The Codex cloud entry in `PROVIDERS` has `environments.create`. That provider's
+  `describeProfile` passes with this version once its backend has
+  `environments.create`, so take the two together.
+
 ## 0.6.1
 
 ### Patch Changes
