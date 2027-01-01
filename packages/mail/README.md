@@ -28,6 +28,15 @@ await mailer.send({
 | `@kaperkunde/mail/template` | `renderEmail` alone, with no nodemailer, for previews                                                                          |
 | `@kaperkunde/mail/testing`  | `mailpit(url).clear / count / waitFor`, `firstLink`                                                                            |
 
+Two more settings, both optional, for a mail server that needs them:
+
+- `<PREFIX>_ENVELOPE_FROM`: the envelope sender (`MAIL FROM`, where bounces go),
+  for a server that takes only senders on its own domain. The `From` a reader sees
+  stays `<PREFIX>_FROM`. Unset, it is the address in `<PREFIX>_FROM`.
+- `<PREFIX>_TLS_SERVERNAME`: the name the server's certificate is checked against,
+  for a server reached under another name or by IP address. Unset, it is
+  `<PREFIX>_HOST`. The certificate is checked either way.
+
 A message is text, never markup: paragraphs (with bold runs), one call to
 action, an optional second link and footnote, the message's own links (an
 unsubscribe), and a required `reason`. The theme holds the brand's name, logo,
