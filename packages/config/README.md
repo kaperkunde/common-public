@@ -94,8 +94,8 @@ the job's sign-in, compares it, and runs `--check`. Only after all that do
 still name the previous release.
 
 A registry can take a moment to show an image it has just accepted. When a lookup
-answers "not found", the step looks again for up to 30 seconds; any other error
-stops it at once.
+answers "not found", or a tag just moved still shows another digest, the step
+looks again for up to 30 seconds; any other error stops it at once.
 
 | Option             | Default                 | What it is                                                                                                                                          |
 | ------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

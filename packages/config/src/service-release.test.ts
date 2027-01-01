@@ -57,6 +57,8 @@ const registry = (
     newDigests?: boolean
     /** How often each image's lookup fails before it succeeds, and with what. */
     late?: { times: number; error: (image: string) => string }
+    /** How often a moved tag's lookup still gives the old digest. */
+    stale?: number
   } = {},
 ) => {
   const tags: Record<string, string> = {
@@ -68,6 +70,7 @@ const registry = (
   let built = { dockerfile: "", yaml: "" }
   let work = ""
   const lookups: Record<string, number> = {}
+  const stale: Record<string, { digest?: string; times: number }> = {}
   const run: Exec = (command, args, { env } = {}) => {
     const line = [command, ...args].join(" ")
     calls.push({ line, env })
@@ -77,7 +80,12 @@ const registry = (
       if (options.late && lookups[last] <= options.late.times) {
         throw new ServiceReleaseError(options.late.error(last))
       }
-      const found = last.includes("@") ? last.split("@")[1] : tags[last]
+      const before = stale[last]
+      const found = last.includes("@")
+        ? last.split("@")[1]
+        : before && before.times-- > 0
+          ? before.digest
+          : tags[last]
       if (!found) throw new ServiceReleaseError(`no ${last}`)
       const platform = { os: "linux", architecture: "amd64" }
       return JSON.stringify(
@@ -116,9 +124,9 @@ const registry = (
       return (options.prints ?? ((yaml) => yaml))(built.yaml)
     }
     if (line.startsWith("docker buildx imagetools create")) {
-      tags[args[args.indexOf("--tag") + 1]!] = options.newDigests
-        ? digest("ee")
-        : last.split("@")[1]!
+      const tag = args[args.indexOf("--tag") + 1]!
+      stale[tag] = { digest: tags[tag], times: options.stale ?? 0 }
+      tags[tag] = options.newDigests ? digest("ee") : last.split("@")[1]!
       return ""
     }
     if (command === "sh") {
@@ -253,7 +261,47 @@ describe("releaseService", () => {
 
   it("leaves the definition's tag alone when the image's tag got another digest", () => {
     const docker = registry({ newDigests: true })
-    expect(() => release(docker)).toThrow(/latest is .*, not /)
+    let waited = 0
+    expect(() =>
+      release(docker, { wait: (milliseconds) => (waited += milliseconds) }),
+    ).toThrow(`${REPO}:latest is ${REPO}@${digest("ee")}, not ${REPO}@${IMAGE}`)
+    expect(waited).toBe(30_000)
+    expect(docker.tags[`${REPO}:pcp-service`]).toBe(OLD)
+  })
+
+  it("looks again while a moved tag still shows its old digest", () => {
+    const docker = registry({ stale: 2 })
+    const waits: number[] = []
+    const lines: string[] = []
+    release(docker, {
+      wait: (milliseconds) => waits.push(milliseconds),
+      log: (line) => lines.push(line),
+    })
+    expect(waits).toEqual([1_000, 2_000, 1_000, 2_000])
+    expect(docker.lookups).toMatchObject({
+      [`${REPO}:latest`]: 3,
+      [`${REPO}:pcp-service`]: 3,
+    })
+    expect(lines).toContain(
+      `The registry still shows ${REPO}:latest as ${OLD}; looking again in 1 s`,
+    )
+    // Each tag is moved once, however often it is looked up.
+    expect(
+      docker.calls.filter((c) => c.line.includes(" create ")),
+    ).toHaveLength(2)
+  })
+
+  it("shares one bounded wait between a missing tag and an old digest", () => {
+    const docker = registry({
+      late: { times: 2, error: notFound },
+      stale: Infinity,
+    })
+    const waits: number[] = []
+    expect(() =>
+      release(docker, { wait: (milliseconds) => waits.push(milliseconds) }),
+    ).toThrow(`${REPO}:latest is ${REPO}@${OLD}, not ${REPO}@${IMAGE}`)
+    // Two lookups before the move wait 1 s and 2 s each; the rest is the tag's.
+    expect(waits.slice(4)).toEqual([1_000, 2_000, 4_000, 8_000, 15_000])
     expect(docker.tags[`${REPO}:pcp-service`]).toBe(OLD)
   })
 
