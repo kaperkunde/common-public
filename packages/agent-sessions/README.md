@@ -51,16 +51,47 @@ describeProfile("self_hosted", () => myBackend()) // matches its PROVIDERS entry
 `fakeHarness()` is an in-memory provider with every capability, for callers'
 own tests.
 
+## Going on after a usage limit
+
+`createWaker` makes sessions that a plan's limit stopped go on by
+themselves, by the same rules in every provider ([the spec](docs/agent-sessions.md#51-going-on-after-a-usage-limit)
+has them). It is optional. The provider recognises its own limit message and
+brings the store:
+
+```ts
+import { createWaker } from "@kaperkunde/agent-sessions"
+
+const waker = createWaker({
+  notes: await readNotes(), // what save stored; undefined the first time
+  save: (notes) => writeNotes(notes), // plain JSON, durable when it resolves
+  usage: () => readPlan(), // PlanUsage, read afresh
+  look: (id) => isStillStopped(id), // the last look, right before send
+  send: (id) => submit(id, "The usage limit has reset. Go on."),
+  enabled: config.wakeAfterLimit,
+  onError: (error, id) => log(error, id),
+})
+const stop = waker.start() // looks every minute
+
+await waker.stopped(id, { at, until }) // its turn ended on the limit
+await waker.wentOn(id) // somebody sent it a message, or it is gone
+await waker.cancel(id) // interrupted: leave it alone
+
+const limit = waker.limitOf(id) // for get_session
+const limited = limit && { ...limit, reason: "Usage limit reached." }
+```
+
+Use one waker for each account, in one process: the sessions share the plan.
+
 ## Exports
 
-| Entry                                        | What                                                                                                                                      |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`                                          | Types, zod schemas, `SessionBackend`, capabilities and `OPERATIONS`, errors, the shared rules (prompts, start, environments), `PROVIDERS` |
-| `./mcp`                                      | `createSessionsMcpServer`, `sessionTools`, `callSessionTool`, `SESSION_META_KEYS`                                                         |
-| `./http`                                     | `createHttpHandler`, `openapiDocument`, `HTTP_STATUS`                                                                                     |
-| `./acp`                                      | `createAcpAgent`, `serveAcpStdio`, `ACP_ERRORS`                                                                                           |
-| `./conformance`                              | `describeBackend`, `describeProfile`, `fakeHarness`, `coreOf`                                                                             |
-| `./openapi.yaml`, `./docs/agent-sessions.md` | The documents                                                                                                                             |
+| Entry                                        | What                                                                                                                                                     |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`                                          | Types, zod schemas, `SessionBackend`, capabilities and `OPERATIONS`, errors, the shared rules (prompts, start, environments), `createWaker`, `PROVIDERS` |
+| `./mcp`                                      | `createSessionsMcpServer`, `sessionTools`, `callSessionTool`, `SESSION_META_KEYS`                                                                        |
+| `./http`                                     | `createHttpHandler`, `openapiDocument`, `HTTP_STATUS`                                                                                                    |
+| `./acp`                                      | `createAcpAgent`, `serveAcpStdio`, `ACP_ERRORS`                                                                                                          |
+| `./conformance`                              | `describeBackend`, `describeProfile`, `fakeHarness`, `coreOf`                                                                                            |
+| `./openapi.yaml`, `./docs/agent-sessions.md` | The documents                                                                                                                                            |
 
 Peers: `zod` always; `@modelcontextprotocol/server` for the three doors and
 the conformance suite (the HTTP and ACP doors run the MCP tools); `vitest`

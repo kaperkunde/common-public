@@ -165,6 +165,9 @@ export const SessionDetailSchema = SessionSchema.extend({
     .object({
       until: nullableString("Until when, an ISO 8601 time; null when unknown."),
       reason: z.string().describe("Why, in the provider's words."),
+      wakes_at: nullableString(
+        "When the provider makes it go on by itself, at the earliest, an ISO 8601 time: until then there is no need to send it a message. Null or missing: it does not, or the provider does not say.",
+      ).optional(),
     })
     .nullable()
     .describe("Set while a usage limit stops it; null otherwise or unknown."),

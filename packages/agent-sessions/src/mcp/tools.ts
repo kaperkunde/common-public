@@ -263,7 +263,12 @@ export function sessionTools(
           session: {
             ...session,
             native_id: session.native_id ?? null,
-            limited: session.limited ?? null,
+            limited: session.limited
+              ? {
+                  ...session.limited,
+                  wakes_at: session.limited.wakes_at ?? null,
+                }
+              : null,
             usage: session.usage ?? null,
             ...(await promptViews(prompts, id, waiting)),
           },

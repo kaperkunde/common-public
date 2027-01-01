@@ -567,6 +567,11 @@ paths:
                               reason:
                                 type: string
                                 description: Why, in the provider's words.
+                              wakes_at:
+                                description: "When the provider makes it go on by itself, at the earliest, an ISO 8601 time: until then there is no need to send it a message. Null or missing: it does not, or the provider does not say."
+                                type:
+                                  - string
+                                  - "null"
                             required:
                               - until
                               - reason

@@ -28,7 +28,15 @@ export type ListedSession = Session & {
 }
 
 /** Why a session cannot work now: a usage limit, and until when. */
-export type SessionLimit = { until: string | null; reason: string }
+export type SessionLimit = {
+  until: string | null
+  reason: string
+  /**
+   * When the provider wakes it by itself, at the earliest (`createWaker`).
+   * Null or left out: it does not, or cannot say.
+   */
+  wakes_at?: string | null
+}
 
 /** Tokens and money one session used, as far as the provider counts them. */
 export type SessionUsage = {
