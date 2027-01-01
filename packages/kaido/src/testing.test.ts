@@ -36,6 +36,12 @@ describe("createFakeKaido", () => {
       { ...good, email: "nope" },
       { ...good, emailTrusted: "yes" },
       { ...good, issueId: 0 },
+      { ...good, logs: {} },
+      { ...good, logs: [{ name: "", text: "x" }] },
+      { ...good, logs: [{ name: "x".repeat(101), text: "x" }] },
+      { ...good, logs: [{ name: "a" }] },
+      { ...good, logs: Array(6).fill({ name: "a", text: "x" }) },
+      { ...good, logs: [{ name: "a", text: "x".repeat(1024 * 1024 + 1) }] },
       { ...good, metadata: { a: {} } },
       { ...good, metadata: { a: "x".repeat(501) } },
       {

@@ -17,5 +17,6 @@ export {
   type KaidoReport,
   type MetadataValue,
   type Person,
+  type ReportLog,
   type ReportInput,
 } from "./report"

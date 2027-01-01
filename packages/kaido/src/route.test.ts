@@ -192,6 +192,41 @@ describe("POST", () => {
     expect((await nobody.post({ text: "x" })).status).toBe(403)
   })
 
+  it("takes logs only where the app says so", async () => {
+    const logs = [
+      { name: "app.log", text: `${"line\n".repeat(20_000)}sam@example.org` },
+      { name: "no text" },
+      null,
+      "x",
+    ]
+    const off = setup(account)
+    expect((await off.post({ text: "x", logs })).body.field).toBe("text")
+    await off.post({ text: "x", logs: [{ name: "a", text: "b" }] })
+    expect(off.fake.reports[0]).not.toHaveProperty("logs")
+
+    const on = setup(account, { logs: true })
+    expect((await on.post({ text: "x", logs })).status).toBe(200)
+    expect(on.fake.reports[0]!.logs).toEqual([
+      { name: "app.log", text: `${"line\n".repeat(20_000)}[address]` },
+    ])
+    for (const bad of ["x", {}, 1, null])
+      expect((await on.post({ text: "x", logs: bad })).status).toBe(200)
+  })
+
+  it("takes 1 MiB of line breaks, and refuses what is far more", async () => {
+    const { fake, post } = setup(account, { logs: true })
+    const log = (size: number) => ({
+      text: "x",
+      logs: [{ name: "a", text: `x${"\n".repeat(size)}y` }],
+    })
+    expect((await post(log(1024 * 1024 - 2))).status).toBe(200)
+    expect(fake.reports[0]!.logs).toHaveLength(1)
+    expect(await post(log(1_200_000))).toMatchObject({
+      status: 400,
+      body: { code: "INVALID", field: "logs" },
+    })
+  })
+
   it("sends nothing when the words to hide cannot be had", async () => {
     const { fake, post } = setup(account, {
       hide: () => Promise.reject(new Error("db")),

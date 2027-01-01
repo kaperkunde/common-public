@@ -137,6 +137,41 @@ describe("createKaido", () => {
     expect(fake.requests).toHaveLength(1)
   })
 
+  describe("with logs", () => {
+    const withLogs = { ...report, logs: [{ name: "app.log", text: "LOG" }] }
+
+    it("says how many were stored", async () => {
+      const { fake, kaido } = setup()
+      expect(await kaido.send(withLogs)).toMatchObject({ ok: true, logs: 1 })
+      expect(fake.reports).toEqual([withLogs])
+    })
+
+    it.each([400, 413])(
+      "files without them when Kaido answers %i, as the same report",
+      async (status) => {
+        const { fake, kaido, log } = setup({ tries: 1 })
+        fake.answerNext({ status })
+        const sent = await kaido.send(withLogs)
+        expect(sent).toMatchObject({ ok: true, issue: 1 })
+        expect(sent).not.toHaveProperty("logs")
+        expect(fake.reports).toEqual([report])
+        expect(new Set(fake.requests.map((r) => r.idempotencyKey)).size).toBe(1)
+        expect(log).toHaveBeenCalledTimes(1)
+        expect(JSON.stringify(log.mock.calls)).not.toMatch(/LOG|PRIVATE|kd_/)
+      },
+    )
+
+    it("gives up when the report itself is refused, and on a 403", async () => {
+      const { fake, kaido } = setup()
+      fake.answerNext({ status: 400 }, { status: 400 })
+      expect(await kaido.send(withLogs)).toMatchObject({ code: "INVALID" })
+      expect(fake.requests).toHaveLength(2)
+      fake.answerNext({ status: 403 })
+      expect(await kaido.send(withLogs)).toMatchObject({ code: "FORBIDDEN" })
+      expect(fake.requests).toHaveLength(3)
+    })
+  })
+
   it("asks fetch not to follow a redirect", async () => {
     const doFetch = vi.fn<typeof fetch>(async () => new Response(null))
     const { kaido } = setup({ fetch: doFetch })

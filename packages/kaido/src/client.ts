@@ -20,6 +20,8 @@ export type Filed = {
   /** The number of the issue it is on. */
   issue: number | null
   outcome: KaidoOutcome | null
+  /** How many of the report's logs it stored. Left out when it does not say. */
+  logs?: number
 }
 
 export type KaidoOptions = {
@@ -122,6 +124,7 @@ const filedOf = (body: unknown): Filed => {
     id: typeof raw.id === "string" ? raw.id : null,
     issue: Number.isSafeInteger(raw.issue) ? (raw.issue as number) : null,
     outcome: OUTCOMES.find((outcome) => outcome === raw.outcome) ?? null,
+    ...(Number.isSafeInteger(raw.logs) ? { logs: raw.logs as number } : {}),
   }
 }
 
@@ -204,7 +207,8 @@ export function createKaido(options: KaidoOptions): Kaido {
     async send(report, { idempotencyKey = randomUUID(), signal } = {}) {
       if (off !== null) return fail("UNAVAILABLE", "Reporting is off.")
       const end = Date.now() + deadlineMs
-      const body = JSON.stringify(report)
+      let body = JSON.stringify(report)
+      let withLogs = Boolean(report.logs?.length)
       for (let count = 1; ; count++) {
         const limit = AbortSignal.timeout(
           Math.max(1, Math.min(timeoutMs, end - Date.now())),
@@ -215,6 +219,16 @@ export function createKaido(options: KaidoOptions): Kaido {
           signal ? AbortSignal.any([signal, limit]) : limit,
         )
         if ("done" in answer) {
+          // An older Kaido refuses the field, or the size (400, 413): the
+          // report matters more than its logs. Nothing was filed, so the key
+          // stays the same, and this does not count as a try.
+          if (withLogs && !answer.done.ok && answer.done.code === "INVALID") {
+            log(`[kaido] Kaido ${answer.note} to a report with logs`)
+            withLogs = false
+            body = JSON.stringify({ ...report, logs: undefined })
+            count--
+            continue
+          }
           if (answer.note) log(`[kaido] Kaido ${answer.note}`)
           return answer.done
         }

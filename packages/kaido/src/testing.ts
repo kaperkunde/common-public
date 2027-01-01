@@ -3,6 +3,10 @@ import type { AddressInfo } from "node:net"
 
 import {
   MAX_BODY_BYTES,
+  MAX_BODY_BYTES_WITH_LOGS,
+  MAX_LOG_NAME,
+  MAX_LOGS,
+  MAX_LOGS_BYTES,
   MAX_METADATA_KEY,
   MAX_METADATA_KEYS,
   MAX_METADATA_VALUE,
@@ -54,7 +58,21 @@ const FIELDS = new Set([
   "emailTrusted",
   "issueId",
   "metadata",
+  "logs",
 ])
+
+const goodLogs = (logs: unknown): boolean =>
+  Array.isArray(logs) &&
+  logs.length <= MAX_LOGS &&
+  logs.every(
+    (log) =>
+      typeof log?.name === "string" &&
+      log.name.length > 0 &&
+      log.name.length <= MAX_LOG_NAME &&
+      typeof log.text === "string",
+  ) &&
+  logs.reduce((sum, log) => sum + Buffer.byteLength(log.text), 0) <=
+    MAX_LOGS_BYTES
 
 /** The first field Kaido would refuse, or null. */
 const badField = (body: unknown): string | null => {
@@ -77,6 +95,7 @@ const badField = (body: unknown): string | null => {
     !(Number.isSafeInteger(raw.issueId) && (raw.issueId as number) > 0)
   )
     return "issueId"
+  if (raw.logs !== undefined && !goodLogs(raw.logs)) return "logs"
   if (raw.metadata === undefined) return null
   if (
     !raw.metadata ||
@@ -130,13 +149,16 @@ export function createFakeKaido({
     if (request.headers.get("authorization") !== `Bearer ${key}`)
       return problem(401, "UNAUTHORIZED")
     const raw = await request.text()
-    if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return problem(413, "INVALID")
+    const size = Buffer.byteLength(raw)
+    if (size > MAX_BODY_BYTES_WITH_LOGS) return problem(413, "INVALID")
     let body: unknown
     try {
       body = JSON.parse(raw)
     } catch {
       return problem(400, "INVALID")
     }
+    const hasLogs = Boolean((body as Partial<KaidoReport> | null)?.logs)
+    if (size > MAX_BODY_BYTES && !hasLogs) return problem(413, "INVALID")
     const field = badField(body)
     if (field) return problem(400, "INVALID", field)
     const report = body as KaidoReport
@@ -148,6 +170,7 @@ export function createFakeKaido({
       id: `report-${reports.length}`,
       issue: report.issueId ?? reports.length,
       outcome: report.issueId ? "reply" : "new",
+      ...(report.logs ? { logs: report.logs.length } : {}),
     }
     if (idempotencyKey) seen.set(idempotencyKey, answer)
     return Response.json(answer, { status: 201 })
