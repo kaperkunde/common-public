@@ -429,10 +429,10 @@ table says what the code does).
 | `repos.add`            | `add_session_repos`                           |         ✓         |           –           |                –                 |
 | `environments`         | `list_environments`                           |         ✓         |           ✓           |                ✓                 |
 | `environments.create`  | `create_environment`                          |         ✓         |           –           |                ✓                 |
-| `usage.plan`           | `plan_usage`                                  |         ✓         |           –           |                –                 |
+| `usage.plan`           | `plan_usage`                                  |         ✓         |           ✓           |                –                 |
 | `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
-| `rename`               | `rename_session`                              |         ✓         |           –           |                ✓                 |
+| `rename`               | `rename_session`                              |         ✓         |           ✓           |                ✓                 |
 | `models`               | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
 | `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
