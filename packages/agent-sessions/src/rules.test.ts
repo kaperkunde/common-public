@@ -96,6 +96,24 @@ describe("starts", () => {
     )
   })
 
+  it("go without a repository only where the provider takes that", () => {
+    const refused = expect.objectContaining({ code: "refused" })
+    expect(() => startSpec({ task: "Go" })).toThrow(refused)
+    const none = { task: " Go ", optionalRepo: true }
+    const spec = { repos: [], task: "Go", title: "Go" }
+    expect(startSpec(none)).toEqual(spec)
+    expect(startSpec({ ...none, providerDefaultBranch: true })).toEqual(spec)
+    expect(() => startSpec({ ...none, task: " " })).toThrow(/task/)
+    expect(() => startSpec({ ...none, branch: "main" })).toThrow(/branch/)
+    expect(() => startSpec({ ...none, extraRepos: ["a/b"] })).toThrow(
+      /extra_repos/,
+    )
+    expect(() => startSpec({ ...none, repo: "" })).toThrow(/repo/)
+    expect(startSpec({ ...none, repo: "a/b" }).repos).toEqual([
+      { repo: "a/b", branch: "main" },
+    ])
+  })
+
   it("take extra repositories without repeats, up to the provider's limit", () => {
     const spec = startSpec({
       repo: "kaperkunde/pcp",

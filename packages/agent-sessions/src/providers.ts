@@ -54,7 +54,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     name: "Codex cloud",
     status: "planned",
     source: "kaperkunde/openai-sessions-mcp",
-    capabilities: ["environments", "signin"],
+    capabilities: ["environments", "signin", "optional_repo"],
     gaps: [
       "interrupt_session answers acknowledged: false (Codex cloud cannot cancel)",
       "no background_work: Codex cloud takes nothing from outside while it runs",

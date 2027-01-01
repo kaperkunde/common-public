@@ -291,7 +291,10 @@ export type SendOptions = {
 
 /** A session to start, already checked (start.ts). */
 export type StartSpec = {
-  /** The repositories, the main one first, with its branch. */
+  /**
+   * The repositories, the main one first, with its branch. Empty only with
+   * the `optional_repo` capability: a session without a repository.
+   */
   repos: { repo: string; branch?: string }[]
   task: string
   title: string

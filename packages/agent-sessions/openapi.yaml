@@ -101,6 +101,7 @@ paths:
                         - priority
                         - connectors
                         - minimal
+                        - optional_repo
                         - background
                     description: What it can do beyond the core; a tool needing another is not served.
                   limits:
@@ -293,7 +294,7 @@ paths:
     post:
       operationId: start_session
       summary: Start a coding agent session
-      description: "Start a new coding agent session on a GitHub repository, with a task as its first message, in the environment environment_id names (list_environments) or the provider's default. It starts working at once. Start only what the owner asked for. After a failure, look in list_sessions before trying again: a start is never retried, and an error that says a session started names it."
+      description: "Start a new coding agent session on a GitHub repository (or on none, with repo left out), with a task as its first message, in the environment environment_id names (list_environments) or the provider's default. It starts working at once. Start only what the owner asked for. After a failure, look in list_sessions before trying again: a start is never retried, and an error that says a session started names it. repo is required unless the provider has the optional_repo capability."
       tags:
         - core
       x-tier: write
@@ -307,18 +308,17 @@ paths:
               type: object
               properties:
                 repo:
+                  description: "The GitHub repository it works in, as owner/name: cloned, with a branch to push to. Left out: a session without a repository, which takes no branch or extra_repos."
                   type: string
                   minLength: 3
                   maxLength: 140
-                  description: "The GitHub repository it works in, as owner/name: cloned, with a branch to push to."
                 task:
                   type: string
                   minLength: 1
                   maxLength: 64000
                   description: "The task: the session's first message, up to 64000 characters."
                 branch:
-                  default: main
-                  description: The branch of repo the session starts from. Default main.
+                  description: The branch of repo the session starts from. Default main, with a repo.
                   type: string
                   minLength: 1
                   maxLength: 200
@@ -354,7 +354,6 @@ paths:
                   maxLength: 200
                   pattern: ^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$
               required:
-                - repo
                 - task
               additionalProperties: false
       responses:

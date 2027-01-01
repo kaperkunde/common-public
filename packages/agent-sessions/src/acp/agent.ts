@@ -213,10 +213,16 @@ export function createAcpAgent(
 
   async function newSession(params: Json): Promise<Json> {
     const start = extension(params)
-    if (typeof start.repo !== "string" || typeof start.task !== "string")
+    const noRepo = caps.has("optional_repo") && start.repo === undefined
+    if (
+      (typeof start.repo !== "string" && !noRepo) ||
+      typeof start.task !== "string"
+    )
       throw new RpcError(
         ACP_ERRORS.invalidParams,
-        `These sessions start on a repository with a task: put repo and task in _meta["${META_KEY}"].`,
+        caps.has("optional_repo")
+          ? `These sessions start with a task: put task, and repo if it works in one, in _meta["${META_KEY}"].`
+          : `These sessions start on a repository with a task: put repo and task in _meta["${META_KEY}"].`,
         { [ERROR_KEY]: "invalid_arguments" },
       )
     const started = await tool("start_session", start)

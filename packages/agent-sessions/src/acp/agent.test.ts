@@ -131,6 +131,23 @@ describe("the ACP door", () => {
     })
   })
 
+  it("starts without a repository only with the capability", async () => {
+    const { request, h } = client({})
+    const params = {
+      cwd: "/",
+      mcpServers: [],
+      _meta: { [META_KEY]: { task: "Look into it" } },
+    }
+    const { result } = await request("session/new", params)
+    expect(result).toMatchObject({ _meta: { [META_KEY]: { repos: [] } } })
+    const core = client({ backend: coreOf(h.backend) })
+    expect((await core.request("session/new", params)).error).toMatchObject({
+      code: -32602,
+      data: { "gg.pcp/error": "invalid_arguments" },
+    })
+    expect(h.starts()).toHaveLength(1)
+  })
+
   it("starts a minimal session with minimal in _meta", async () => {
     const { request, h } = client({})
     const start = { repo: "kaperkunde/pcp", task: "Fix it", minimal: true }

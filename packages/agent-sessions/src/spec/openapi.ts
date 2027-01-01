@@ -31,6 +31,10 @@ const never = async (): Promise<never> => {
 export function specBackend(): SessionBackend {
   return {
     provider: { kind: "spec", name: "coding agent", version: PROTOCOL },
+    notes: {
+      start_session:
+        "repo is required unless the provider has the optional_repo capability.",
+    },
     sessionId: (value) => value,
     list: never,
     get: never,
@@ -42,6 +46,7 @@ export function specBackend(): SessionBackend {
     priority: true,
     connectors: { default: false },
     minimal: true,
+    optionalRepo: true,
     background: { move: never },
     archive: { archive: never, unarchive: never },
     titles: { set: never },
