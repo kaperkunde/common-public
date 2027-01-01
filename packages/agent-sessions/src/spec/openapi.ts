@@ -49,6 +49,7 @@ export function specBackend(): SessionBackend {
     optionalRepo: true,
     background: { move: never },
     archive: { archive: never, unarchive: never },
+    deletion: { delete: never },
     titles: { set: never },
     sideQuestions: { ask: never, answer: never },
     compaction: { compact: never },

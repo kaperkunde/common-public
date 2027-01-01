@@ -90,6 +90,23 @@ describe("the HTTP door", () => {
     expect(renamed.status).toBe(200)
   })
 
+  it("deletes a session with DELETE, and answers 501 without the capability", async () => {
+    const { h, call } = door()
+    const id = h.addSession()
+    const remove = async () => {
+      const r = await call(`/sessions/${id}`, { method: "DELETE" })
+      return [r.status, await r.json()]
+    }
+    h.hear(id, "Go")
+    expect(await remove()).toEqual([200, { deleted: false, reason: "running" }])
+    h.endTurn(id, "Done")
+    expect(await remove()).toEqual([200, { deleted: true, already: false }])
+    expect(await remove()).toEqual([200, { deleted: true, already: true }])
+    const core = door(coreOf(h.backend))
+    const r = await core.call(`/sessions/${id}`, { method: "DELETE" })
+    expect(r.status).toBe(501)
+  })
+
   it("answers errors with their status and code", async () => {
     const { call, post } = door()
     const missing = await call("/sessions/fake-99")

@@ -472,6 +472,24 @@ export type Limits = {
   extra_repos: number
 }
 
+/** Why a session was not deleted. */
+export const NOT_DELETED_REASONS = ["not_supported", "running"] as const
+
+/**
+ * What came of asking for a session to be deleted. `deleted: true` only
+ * when it is gone at the host: `already` is whether it was before.
+ */
+export type Deletion =
+  | { deleted: true; already: boolean }
+  | {
+      deleted: false
+      /**
+       * not_supported: the host will not delete this one. running: its turn
+       * is still under way. Nothing was changed either way.
+       */
+      reason: (typeof NOT_DELETED_REASONS)[number]
+    }
+
 /** What came of asking for running work to be moved to the background. */
 export type Backgrounded = {
   /** Whether the session acknowledged it in time. */

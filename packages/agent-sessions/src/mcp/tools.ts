@@ -52,7 +52,12 @@ import {
   UNTRUSTED,
 } from "../schemas"
 import { checkRepos, MODEL_ID, startSpec } from "../start"
-import type { Priority, QuestionAnswer, SendOptions } from "../types"
+import {
+  NOT_DELETED_REASONS,
+  type Priority,
+  type QuestionAnswer,
+  type SendOptions,
+} from "../types"
 import { usageLine } from "../usage-line"
 
 /**
@@ -1239,6 +1244,40 @@ export function sessionTools(
             const id = requireSession(args.session_id)
             await backend.archive!.unarchive(id)
             return ok({ unarchived: true })
+          },
+        })
+      : undefined,
+
+    delete_session: backend.deletion
+      ? defineTool({
+          name: "delete_session",
+          title: `Delete a ${name} session`,
+          description: described(
+            "delete_session",
+            `Delete a ${name} session for good, at the provider: nothing brings it back${backend.archive ? " (archive_session only puts it away)" : ""}. Delete only what the owner asked to delete. One that is still working is left as it is (deleted: false, reason: running): interrupt_session first. One that is already gone is no error (already: true).`,
+          ),
+          input: z.object({ session_id: SessionId }),
+          output: z.object({
+            deleted: z
+              .boolean()
+              .describe(
+                "Whether the provider no longer has it. false: nothing was changed.",
+              ),
+            already: z
+              .boolean()
+              .optional()
+              .describe("With deleted true: whether it was gone before."),
+            reason: z
+              .enum(NOT_DELETED_REASONS)
+              .optional()
+              .describe(
+                "With deleted false: why. not_supported: the provider will not delete this session. running: it is still working.",
+              ),
+          }),
+          annotations: annotations("delete_session", { idempotentHint: true }),
+          async run(args) {
+            const id = requireSession(args.session_id)
+            return ok(await backend.deletion!.delete(id))
           },
         })
       : undefined,

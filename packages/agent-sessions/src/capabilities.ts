@@ -43,6 +43,7 @@ export const CAPABILITIES = [
   "usage.plan",
   "usage.tokens",
   "archive",
+  "delete",
   "rename",
   "models",
   "signin",
@@ -75,6 +76,7 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
   "usage.tokens": "Usage in tokens and money (token_usage).",
   archive:
     "Sessions are archived and brought back (archive_session, unarchive_session).",
+  delete: "Sessions can be deleted for good (delete_session).",
   rename: "Sessions can be renamed (rename_session).",
   models:
     "Models are listed (list_models), and chosen at start or for the next turn.",
@@ -105,7 +107,7 @@ export type Operation = {
   /** How the operation rides on that method, when it is not plain. */
   acpNote?: string
   /** The HTTP route: method and path of openapi.yaml. */
-  http: { method: "get" | "post" | "patch"; path: string }
+  http: { method: "get" | "post" | "patch" | "delete"; path: string }
 }
 
 export const OPERATIONS = [
@@ -282,6 +284,15 @@ export const OPERATIONS = [
     http: { method: "post", path: "/sessions/{session_id}/unarchive" },
   },
   {
+    tool: "delete_session",
+    tier: "destructive",
+    capability: "delete",
+    acp: ext("sessions/delete"),
+    acpNote:
+      "ACP's own session/delete has an empty answer, which cannot say that a session was not deleted, or why",
+    http: { method: "delete", path: "/sessions/{session_id}" },
+  },
+  {
     tool: "rename_session",
     tier: "write",
     capability: "rename",
@@ -355,6 +366,7 @@ export function capabilitiesOf(backend: SessionBackend): Capability[] {
     "usage.plan": !!backend.usage?.plan,
     "usage.tokens": !!backend.usage?.tokens,
     archive: !!backend.archive,
+    delete: !!backend.deletion,
     rename: !!backend.titles,
     models: !!backend.models,
     signin: !!backend.signin,

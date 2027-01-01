@@ -6,7 +6,7 @@ import type { SessionBackend } from "../backend"
 import { OPERATIONS } from "../capabilities"
 import { coreOf } from "../conformance/contract"
 import { fakeHarness } from "../conformance/fake"
-import { NotFound, SignedOut, Unsupported } from "../errors"
+import { BackendFailure, NotFound, SignedOut, Unsupported } from "../errors"
 import {
   callSessionTool,
   createSessionsMcpServer,
@@ -334,5 +334,51 @@ describe("compact.instructions", () => {
       compaction: { ...backend.compaction!, instructions: false },
     }
     expect(props(without)).toEqual(["session_id"])
+  })
+})
+
+describe("delete_session", () => {
+  const has = (b: SessionBackend) =>
+    sessionTools(b).find((t) => t.name === "delete_session")
+
+  it("is destructive, and not there without the capability", () => {
+    const { backend } = fakeHarness()
+    expect(has(backend)!.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+    })
+    const { deletion: _deletion, ...without } = backend
+    expect(has(without)).toBeUndefined()
+    expect(sessionTools(without).map((t) => t.name)).toContain(
+      "archive_session",
+    )
+  })
+
+  it("leaves a session that waits on a prompt", async () => {
+    const h = fakeHarness()
+    const id = h.addSession()
+    h.askPermission(id, "req_1", "Bash", { command: "ls" })
+    const r = await callSessionTool(sessionTools(h.backend), "delete_session", {
+      session_id: id,
+    })
+    expect(r.structuredContent).toEqual({ deleted: false, reason: "running" })
+  })
+
+  it("answers any other failure as an error", async () => {
+    const h = fakeHarness()
+    const tools = sessionTools({
+      ...h.backend,
+      deletion: {
+        async delete() {
+          throw new BackendFailure("The host is away.")
+        },
+      },
+    })
+    const r = await callSessionTool(tools, "delete_session", {
+      session_id: h.addSession(),
+    })
+    expect(r.isError).toBe(true)
+    expect(code(r)).toBe("backend")
   })
 })

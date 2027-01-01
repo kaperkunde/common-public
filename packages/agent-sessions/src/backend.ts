@@ -1,5 +1,6 @@
 import type {
   Backgrounded,
+  Deletion,
   Environment,
   EnvironmentSpec,
   Limits,
@@ -111,6 +112,17 @@ export interface SessionBackend {
     archive(id: string): Promise<boolean>
     unarchive(id: string): Promise<void>
   }
+  /**
+   * `delete`: removes a session at the host, for good. It answers
+   * `deleted: true` only when the host no longer has the session: archiving
+   * it, or forgetting a record of one's own, is not that. A session the host
+   * does not have answers `already: true`, never NotFound, so that a second
+   * call is no error. One that is still at work (state working,
+   * needs_permission or needs_answer) is left as it is and answers
+   * `running`. Any other failure is thrown. Only a provider that can delete
+   * has this; `not_supported` is for a session its host refuses to delete.
+   */
+  deletion?: { delete(id: string): Promise<Deletion> }
   /** `rename`. */
   titles?: { set(id: string, title: string): Promise<void> }
   /** `btw`: a question answered from the session's context, beside its work. */
