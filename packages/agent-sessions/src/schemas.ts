@@ -448,6 +448,12 @@ export const ProviderInfoSchema = z.object({
       extra_repos: z
         .number()
         .describe("The most extra_repos start_session takes."),
+      environment_repos: z
+        .number()
+        .optional()
+        .describe(
+          "The most repos create_environment takes; 0: environments here hold no repositories. Missing: the provider is on an older version and does not say.",
+        ),
     })
     .describe("What one call may carry, at most."),
   commands: z

@@ -91,7 +91,8 @@ in `agentCapabilities._meta`. The object is what `provider_info` answers:
         "limits": {
           "task_chars": 64000,
           "message_chars": 64000,
-          "extra_repos": 10
+          "extra_repos": 10,
+          "environment_repos": 0
         },
         "commands": null,
         "harness": null
@@ -302,7 +303,9 @@ one repository only sets `limits.extra_repos` to 0, and `start_session`
 then takes `extra_repos` only empty. Nor are an environment's repositories:
 a provider whose saved environments bring their own sets `environments.repos`,
 and `create_environment` then takes `repos` (at most 10, `owner/name`); any
-other takes `repos` only empty.
+other takes `repos` only empty. `provider_info` says which it is in
+`limits.environment_repos`: the most `repos` it takes, or 0. A client reads
+that, not whether the argument is in the schema, where it always is.
 
 Token figures (`token_usage`, `usage` in `get_session` and `session_status`)
 are counts of tokens in and out, per session and in total; `cost` is

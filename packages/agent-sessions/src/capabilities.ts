@@ -1,4 +1,5 @@
 import type { SessionBackend } from "./backend"
+import { MAX_ENVIRONMENT_REPOS } from "./environment"
 import type { Limits, ProviderIdentity } from "./types"
 
 /**
@@ -343,10 +344,18 @@ export const DEFAULT_LIMITS: Limits = {
   task_chars: 64_000,
   message_chars: 64_000,
   extra_repos: 10,
+  environment_repos: 0,
 }
 
-export function limitsOf(backend: Pick<SessionBackend, "limits">): Limits {
-  return { ...DEFAULT_LIMITS, ...backend.limits }
+export function limitsOf(
+  backend: Pick<SessionBackend, "limits" | "environments">,
+): Limits {
+  return {
+    ...DEFAULT_LIMITS,
+    ...backend.limits,
+    // Read from the member that opens the argument, so the two agree.
+    environment_repos: backend.environments?.repos ? MAX_ENVIRONMENT_REPOS : 0,
+  }
 }
 
 /** The capabilities a backend has, in CAPABILITIES' order. */

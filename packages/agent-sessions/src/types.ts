@@ -476,6 +476,8 @@ export type Limits = {
   task_chars: number
   message_chars: number
   extra_repos: number
+  /** Of create_environment; 0 where environments hold no repositories. */
+  environment_repos: number
 }
 
 /** Why a session was not deleted. */
