@@ -1,6 +1,6 @@
 {
   "name": "@kaperkunde/config",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Shared ESLint, Prettier, TypeScript, Vitest, Playwright and lint-staged presets for Kaperkunde's Next.js apps, deploy templates and the release step for PCP services.",
   "license": "MIT",
   "type": "module",

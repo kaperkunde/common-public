@@ -1,5 +1,13 @@
 # @kaperkunde/agent-sessions
 
+## 0.5.1
+
+### Patch Changes
+
+- 0405e45: The Codex cloud entry in `PROVIDERS` has `usage.plan` and `rename`, which its
+  backend serves, so that provider's `describeProfile` passes. The differences
+  table in the docs says so too. Nothing else changes.
+
 ## 0.5.0
 
 ### Minor Changes
