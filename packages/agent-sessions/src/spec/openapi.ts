@@ -34,6 +34,8 @@ export function specBackend(): SessionBackend {
     notes: {
       start_session:
         "repo is required unless the provider has the optional_repo capability.",
+      create_environment:
+        "repos takes only the empty list unless the provider's environments hold repositories of their own.",
     },
     sessionId: (value) => value,
     list: never,
@@ -55,7 +57,7 @@ export function specBackend(): SessionBackend {
     compaction: { compact: never },
     commands: { known: [], run: never },
     repos: { add: never },
-    environments: { list: never, create: never },
+    environments: { list: never, create: never, repos: true },
     usage: { plan: never, tokens: never },
     models: { list: never },
     signin: { status: never, start: never, finish: never },

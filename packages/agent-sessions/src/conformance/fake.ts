@@ -366,6 +366,7 @@ export function fakeHarness(): FakeHarness {
       },
     },
     environments: {
+      repos: true,
       async list() {
         return [{ id: "env_fake", name: "Default", kind: "fake" }]
       },

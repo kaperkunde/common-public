@@ -103,6 +103,35 @@ describe("sessionTools", () => {
     }
   })
 
+  it("hands an environment's repositories only to a backend that takes them", async () => {
+    const { backend } = fakeHarness()
+    const { list, create } = backend.environments!
+    const seen: unknown[] = []
+    const make = (takes: boolean, args: Record<string, unknown>) =>
+      callSessionTool(
+        sessionTools({
+          ...backend,
+          environments: {
+            list,
+            ...(takes ? { repos: true as const } : {}),
+            create: async (spec) => {
+              seen.push(spec.repos)
+              return create!(spec)
+            },
+          },
+        }),
+        "create_environment",
+        { name: "Build", ...args },
+      )
+    const repos = ["acme/app"]
+    expect((await make(true, { repos })).isError ?? false).toBe(false)
+    expect((await make(true, {})).isError ?? false).toBe(false)
+    expect((await make(false, { repos: [] })).isError ?? false).toBe(false)
+    expect((await make(false, {})).isError ?? false).toBe(false)
+    expect((await make(false, { repos })).isError).toBe(true)
+    expect(seen).toEqual([repos, undefined, undefined, undefined])
+  })
+
   it("hands priority and model to the backend, and the connectors default", async () => {
     const h = fakeHarness()
     const tools = sessionTools(h.backend)

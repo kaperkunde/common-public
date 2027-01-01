@@ -1,6 +1,7 @@
 import { holdsSecret } from "./secrets"
 import { Refusal } from "./errors"
 import { isTitle } from "./rules"
+import { checkRepos } from "./start"
 import type { EnvironmentSpec, Tool } from "./types"
 
 /** What create_environment checks before anything is sent. */
@@ -9,6 +10,7 @@ export const MAX_ENVIRONMENT_NAME = 100
 export const MAX_SETUP_SCRIPT = 20_000
 export const MAX_TOOLCHAIN = 10
 export const MAX_ALLOWED_HOSTS = 20
+export const MAX_ENVIRONMENT_REPOS = 10
 
 const TOOL_NAME = /^[A-Za-z][A-Za-z0-9+._-]{0,39}$/
 const TOOL_VERSION = /^[0-9]{1,8}(?:\.[0-9]{1,8}){0,3}$/
@@ -30,6 +32,7 @@ export function environmentSpec(asked: {
   toolchain?: { name: string; version: string; check?: string }[]
   defaultHosts?: boolean
   allowedHosts?: string[]
+  repos?: string[]
 }): EnvironmentSpec {
   const name = asked.name.trim()
   if (!isTitle(asked.name) || name.length > MAX_ENVIRONMENT_NAME)
@@ -88,10 +91,23 @@ export function environmentSpec(asked: {
         `Allowed hosts are exact public host names, like downloads.example.com, with no scheme, port, wildcard or address: ${JSON.stringify(host).slice(0, 80)} is not one.`,
       )
 
+  checkRepos(asked.repos ?? [])
+  // GitHub names are compared without case; the first spelling is kept.
+  const seen = new Set<string>()
+  const repos = (asked.repos ?? []).filter((repo) => {
+    const key = repo.toLowerCase()
+    return !seen.has(key) && seen.add(key)
+  })
+  if (repos.length > MAX_ENVIRONMENT_REPOS)
+    throw new Refusal(
+      `An environment holds at most ${MAX_ENVIRONMENT_REPOS} repositories.`,
+    )
+
   return {
     name,
     setupScript,
     toolchain,
+    ...(repos.length > 0 ? { repos } : {}),
     network: { defaultHosts: asked.defaultHosts !== false, allowedHosts },
   }
 }

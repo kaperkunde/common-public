@@ -56,6 +56,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
     source: "kaperkunde/openai-sessions-mcp",
     capabilities: [
       "environments",
+      "environments.create",
       "usage.plan",
       "rename",
       "signin",
@@ -65,7 +66,7 @@ export const PROVIDERS: readonly ProviderProfile[] = [
       "interrupt_session answers acknowledged: false (Codex cloud cannot cancel)",
       "no background_work: Codex cloud takes nothing from outside while it runs",
       "native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer",
-      "environments are an operator's list, each bound to one repository and branch",
+      "a saved environment brings its own repositories (create_environment takes repos): a start in it names one of them, or none when it has none",
       "one repository per session (extra_repos limit 0) and no connectors",
       "sign-in is the Codex CLI's own: the code is the address the browser ends on",
     ],
