@@ -447,19 +447,19 @@ table says what the code does).
 | `usage.plan`           | `plan_usage`                                  |         ✓         |           ✓           |                –                 |
 | `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
-| `delete`               | `delete_session`                              |         –         |           –           |                –                 |
+| `delete`               | `delete_session`                              |         –         |           –           |                ✓                 |
 | `rename`               | `rename_session`                              |         ✓         |           ✓           |                ✓                 |
 | `models`               | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
 | `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
 | `minimal`              | `start_session.minimal`                       |         –         |           –           |                –                 |
-| `optional_repo`        | `start_session` without `repo`                |         –         |           ✓           |                –                 |
+| `optional_repo`        | `start_session` without `repo`                |         –         |           ✓           |                ✓                 |
 | `background`           | `background_work`                             |         ✓         |           –           |                ✓                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens; background_work moves commands and subagents, never a waiting MCP call; moved is true or null.
 - **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); no background_work: Codex cloud takes nothing from outside while it runs; native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
-- **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; one repository per session (extra_repos limit 0, no repos.add) and no connectors; compact takes no instructions; background_work cannot tell whether anything was moved (moved: null); start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
+- **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; no repos.add (a running session adds repositories itself, with a tool of its own) and no connectors; compact takes no instructions; background_work cannot tell whether anything was moved (moved: null); start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
 
 <!-- provider-table:end -->
 
