@@ -12,6 +12,7 @@ import { fakeHarness } from "./conformance/fake"
 import { environmentSpec } from "./environment"
 import { BackendFailure, errorOf, markStarted, NotFound } from "./errors"
 import { PROVIDERS } from "./providers"
+import { ProviderInfoSchema } from "./schemas"
 import { holdsSecret, redact } from "./secrets"
 import { startSpec } from "./start"
 
@@ -52,6 +53,26 @@ describe("capabilities", () => {
     expect(
       providerInfo({ ...backend, limits: { task_chars: 5000 } }).limits,
     ).toMatchObject({ task_chars: 5000, message_chars: 64_000 })
+  })
+
+  it("say in the limits whether environments hold repositories", () => {
+    const { backend } = fakeHarness()
+    const { list, create } = backend.environments!
+    const most = (environments?: typeof backend.environments) =>
+      providerInfo({
+        ...coreOf(backend),
+        ...(environments ? { environments } : {}),
+      }).limits.environment_repos
+    expect(most({ list, create: create!, repos: true })).toBe(10)
+    expect(most({ list, create: create! })).toBe(0)
+    expect(most()).toBe(0)
+  })
+
+  it("are read from a provider on a version without the newest limit", () => {
+    const info = providerInfo(fakeHarness().backend)
+    expect(ProviderInfoSchema.parse(info)).toEqual(info)
+    const { environment_repos: _, ...limits } = info.limits
+    expect(ProviderInfoSchema.parse({ ...info, limits }).limits).toEqual(limits)
   })
 
   it("of each known provider are known capabilities", () => {

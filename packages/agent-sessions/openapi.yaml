@@ -119,6 +119,9 @@ paths:
                       extra_repos:
                         type: number
                         description: The most extra_repos start_session takes.
+                      environment_repos:
+                        description: "The most repos create_environment takes; 0: environments here hold no repositories. Missing: the provider is on an older version and does not say."
+                        type: number
                     required:
                       - task_chars
                       - message_chars

@@ -48,7 +48,7 @@ export interface SessionBackend {
   /** Who it is, for provider_info and ACP's agentInfo. */
   readonly provider: ProviderIdentity
   /** What one call may carry, where it differs from DEFAULT_LIMITS. */
-  readonly limits?: Partial<Limits>
+  readonly limits?: Partial<Omit<Limits, "environment_repos">>
   /** An omitted branch is the repository's provider-resolved default, not literal main. */
   readonly providerDefaultBranch?: true
   /**
@@ -163,7 +163,8 @@ export interface SessionBackend {
     /**
      * create_environment takes `repos`, the repositories the environment
      * holds: for a provider whose saved environments bring their own. Without
-     * it the argument takes only the empty list.
+     * it the argument takes only the empty list. provider_info says it as
+     * `limits.environment_repos`.
      */
     repos?: true
   }
