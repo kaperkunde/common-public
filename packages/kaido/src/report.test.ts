@@ -147,3 +147,58 @@ describe("pagePath", () => {
       expect(pagePath(page)).toBeUndefined()
   })
 })
+
+describe("logs", () => {
+  const MIB = 1024 * 1024
+  const logsOf = (logs: { name: string; text: string }[], hide?: string[]) =>
+    serverReport({ problem: "p", text: "x", logs, hide }).logs
+
+  it("go along redacted, with every kind of report", () => {
+    const input = {
+      text: "x",
+      logs: [{ name: "Anna.log", text: "Anna: sam@example.org\n" }],
+      hide: ["Anna"],
+    }
+    const logs = [{ name: "[hidden].log", text: "[hidden]: [address]" }]
+    expect(personReport({ ...input, person: account }).logs).toEqual(logs)
+    expect(agentReport({ ...input, agent: "a" }).logs).toEqual(logs)
+    expect(serverReport({ ...input, problem: "p" }).logs).toEqual(logs)
+  })
+
+  it("leave the field out when there is none", () => {
+    for (const logs of [[], [{ name: "a", text: " \n" }]])
+      expect(
+        serverReport({ problem: "p", text: "x", logs }),
+      ).not.toHaveProperty("logs")
+  })
+
+  it("keep to Kaido's number and names", () => {
+    const logs = logsOf([
+      { name: "empty", text: "" },
+      { name: " ", text: "x" },
+      { name: "n".repeat(200), text: "x" },
+      ...Array.from({ length: 5 }, (_, i) => ({ name: `${i}`, text: "x" })),
+    ])!
+    expect(logs.map(({ name }) => name)).toEqual([
+      "log",
+      "n".repeat(100),
+      "0",
+      "1",
+      "2",
+    ])
+  })
+
+  it("share 1 MiB: small ones whole, the ends of the large ones", () => {
+    const large = `${"é\n".repeat(MIB / 2)}end`
+    const logs = logsOf([
+      { name: "a", text: large },
+      { name: "b", text: "small" },
+      { name: "c", text: large },
+    ])!
+    const sizes = logs.map(({ text }) => Buffer.byteLength(text))
+    expect(sizes[1]).toBe(5)
+    expect(sizes[0]! + sizes[1]! + sizes[2]!).toBeLessThanOrEqual(MIB)
+    expect(Math.min(sizes[0]!, sizes[2]!)).toBeGreaterThan(MIB / 2 - 10)
+    expect(logs[0]!.text.endsWith("end")).toBe(true)
+  })
+})

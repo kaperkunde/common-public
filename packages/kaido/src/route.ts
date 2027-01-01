@@ -9,7 +9,7 @@ import {
 } from "@kaperkunde/security"
 
 import type { Kaido } from "./client"
-import { MAX_BODY_BYTES, MAX_TEXT } from "./limits"
+import { MAX_BODY_BYTES, MAX_BODY_BYTES_WITH_LOGS, MAX_TEXT } from "./limits"
 import { cleanText } from "./redact"
 import {
   emailOf,
@@ -18,6 +18,7 @@ import {
   personReport,
   type MetadataValue,
   type Person,
+  type ReportLog,
 } from "./report"
 
 /**
@@ -34,6 +35,8 @@ export type RouteMessages = {
   crossSite: string
   empty: string
   tooLong: string
+  /** The request is too large, where the route takes logs. */
+  logsTooLong: string
   badEmail: string
   /** Kaido takes no anonymous report from this app, and no address was given. */
   needsEmail: string
@@ -47,6 +50,7 @@ const MESSAGES: RouteMessages = {
   crossSite: "Send this from the site itself.",
   empty: "Describe the problem first.",
   tooLong: "This text is too long for one report.",
+  logsTooLong: "These logs are too long for one report.",
   badEmail: "Check the email address.",
   needsEmail: "Add your email address, so we can take your report.",
   refused: "We can't take this report.",
@@ -80,6 +84,11 @@ export type ReportRouteOptions = {
     request: Request,
     body: ReportBody,
   ) => Promise<readonly string[]> | readonly string[]
+  /**
+   * Take log files: `logs` in the body, a list of `{ name, text }`. Off by
+   * default, as it lets anybody send 2 MiB at a time instead of 64 KiB.
+   */
+  logs?: boolean
   /** The page as a report may name it, for paths that hold a code. */
   page?: (path: string) => string | undefined
   /**
@@ -96,8 +105,11 @@ export type ReportStatus = { enabled: boolean; signedIn: boolean }
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } })
 
-/** The body as text, or null when it is longer than Kaido would take. */
-const readBody = async (request: Request): Promise<string | null> => {
+/** The body as text, or null when it is longer than `max` bytes. */
+const readBody = async (
+  request: Request,
+  max: number,
+): Promise<string | null> => {
   if (!request.body) return ""
   const chunks: Uint8Array[] = []
   let size = 0
@@ -106,7 +118,7 @@ const readBody = async (request: Request): Promise<string | null> => {
     const { done, value } = await reader.read()
     if (done) return Buffer.concat(chunks).toString("utf8")
     size += value.byteLength
-    if (size > MAX_BODY_BYTES) {
+    if (size > max) {
       await reader.cancel()
       return null
     }
@@ -125,6 +137,15 @@ const parse = (raw: string): ReportBody => {
   return {}
 }
 
+/** The logs in a body. What is not one is left out: the report still counts. */
+const logsIn = (value: unknown): ReportLog[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (log): log is ReportLog =>
+          typeof log?.name === "string" && typeof log.text === "string",
+      )
+    : []
+
 export function createReportRoute(options: ReportRouteOptions): {
   GET: (request: Request) => Promise<Response>
   POST: (request: Request) => Promise<Response>
@@ -138,9 +159,14 @@ export function createReportRoute(options: ReportRouteOptions): {
     if (!kaido.enabled) return fail("UNAVAILABLE", messages.off)
     if (!allow(request)) return fail("FORBIDDEN", messages.crossSite)
 
-    const raw = await readBody(request)
+    const raw = await readBody(
+      request,
+      options.logs ? MAX_BODY_BYTES_WITH_LOGS : MAX_BODY_BYTES,
+    )
     if (raw === null)
-      return fail("INVALID", messages.tooLong, { field: "text" })
+      return options.logs
+        ? fail("INVALID", messages.logsTooLong, { field: "logs" })
+        : fail("INVALID", messages.tooLong, { field: "text" })
     const body = parse(raw)
     const text = typeof body.text === "string" ? body.text : ""
     if (!cleanText(text))
@@ -165,13 +191,8 @@ export function createReportRoute(options: ReportRouteOptions): {
 
     const hide = (await options.hide?.(request, body)) ?? []
     const path = pagePath(body.page)
-    const report = personReport({
-      person,
-      text,
-      page: path && options.page ? options.page(path) : path,
-      metadata: options.metadata?.(request, body),
-      hide,
-    })
+    const page = path && options.page ? options.page(path) : path
+    const metadata = options.metadata?.(request, body)
 
     // The person first: one at their limit does not use up their address's.
     const personKey = `kaido:person:${personId(person)}`
@@ -182,6 +203,15 @@ export function createReportRoute(options: ReportRouteOptions): {
       return fail("RATE_LIMITED", messages.limited)
     }
 
+    // After the limits: redacting long logs takes a while.
+    const report = personReport({
+      person,
+      text,
+      page,
+      metadata,
+      hide,
+      logs: options.logs ? logsIn(body.logs) : undefined,
+    })
     const sent = await kaido.send(report)
     if (sent.ok) return ok()
     // Only the person's count is given back: while Kaido is down, the address
@@ -205,7 +235,7 @@ export function createReportRoute(options: ReportRouteOptions): {
       }
       return json(status)
     },
-    /** Takes `{ text, email?, page? }`; answers a `Result` without the issue. */
+    /** Takes `{ text, email?, page?, logs? }`; answers a `Result` without the issue. */
     POST: async (request) => {
       const result = await file(request)
       return json(result, result.ok ? 200 : statusFor(result.code))

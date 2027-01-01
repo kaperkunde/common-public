@@ -3,15 +3,21 @@ import { isIP } from "node:net"
 
 import {
   MAX_EMAIL,
+  MAX_LOG_NAME,
+  MAX_LOGS,
+  MAX_LOGS_BYTES,
   MAX_METADATA_KEY,
   MAX_METADATA_KEYS,
   MAX_METADATA_VALUE,
   MAX_REPORTER,
   MAX_TEXT,
 } from "./limits"
-import { clip, redact } from "./redact"
+import { clip, redact, redactLog } from "./redact"
 
 export type MetadataValue = string | number | boolean | null
+
+/** A log file that goes along with a report. */
+export type ReportLog = { name: string; text: string }
 
 /** `POST /api/v1/reports`, as Kaido takes it. Make one with a builder below. */
 export type KaidoReport = {
@@ -23,6 +29,8 @@ export type KaidoReport = {
   /** The issue this answers; left out for a new report. */
   issueId?: number
   metadata?: Record<string, MetadataValue>
+  /** At most 5, with 1 MiB of text together. A Kaido that refuses them gets the report without. */
+  logs?: ReportLog[]
 }
 
 /** Who a person is, as the app's server worked it out; never as they say. */
@@ -50,6 +58,11 @@ export type ReportInput = {
   metadata?: Record<string, MetadataValue | undefined>
   /** The app's own words to take out: names, messages, codes. */
   hide?: readonly string[]
+  /**
+   * Log files. The first 5 that are not empty go along, redacted as the text
+   * is. Of logs longer than 1 MiB together, the ends are kept.
+   */
+  logs?: readonly ReportLog[]
 }
 
 /** As strict as Kaido, which refuses a whole report for an address it does not take. */
@@ -101,6 +114,37 @@ const metadataOf = (
 const textOf = ({ text, hide }: ReportInput) =>
   clip(redact(text, hide), MAX_TEXT)
 
+/** `total` shared out: small sizes whole, the large ones as much as each other. */
+const shareOut = (sizes: readonly number[], total: number): number[] => {
+  const shares = sizes.map(() => 0)
+  let left = total
+  const smallestFirst = sizes
+    .map((size, index) => ({ size, index }))
+    .sort((a, b) => a.size - b.size)
+  smallestFirst.forEach(({ size, index }, done) => {
+    const share = Math.min(size, Math.floor(left / (sizes.length - done)))
+    shares[index] = share
+    left -= share
+  })
+  return shares
+}
+
+/** Nothing at all without logs: a Kaido that does not know them refuses the field. */
+const logsOf = ({ logs = [], hide = [] }: ReportInput) => {
+  const given = logs.filter(({ text }) => text.trim()).slice(0, MAX_LOGS)
+  const shares = shareOut(
+    given.map(({ text }) => Buffer.byteLength(text)),
+    MAX_LOGS_BYTES,
+  )
+  const out = given
+    .map(({ name, text }, index) => ({
+      name: clip(redact(name, hide), MAX_LOG_NAME).trim() || "log",
+      text: redactLog(text, hide, shares[index]!),
+    }))
+    .filter(({ text }) => text)
+  return out.length > 0 ? { logs: out } : {}
+}
+
 /** A page's path, without the host, the query or the fragment; undefined for anything else. */
 export const pagePath = (page: unknown): string | undefined => {
   if (typeof page !== "string") return undefined
@@ -133,6 +177,7 @@ export const personReport = (
       { source: "person", page: pagePath(input.page) },
       input,
     ),
+    ...logsOf(input),
   }
 }
 
@@ -153,6 +198,7 @@ export const agentReport = (
     { source: "agent", agent: input.agent, model: input.model },
     input,
   ),
+  ...logsOf(input),
 })
 
 /**
@@ -166,4 +212,5 @@ export const serverReport = (
   reporter: reporterId("server", input.server ?? "app"),
   text: textOf(input),
   metadata: metadataOf({ source: "server", problem: input.problem }, input),
+  ...logsOf(input),
 })

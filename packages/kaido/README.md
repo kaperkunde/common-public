@@ -55,6 +55,12 @@ what looks like a secret, the query and fragment of URLs, and the words you
 pass as `hide` (names, messages). This is a safety net. It does not know a
 name you do not pass, so do not put personal data in on purpose.
 
+`logs` takes log files, as `{ name, text }`: the first 5 that are not empty,
+with 1 MiB of text together. Of longer ones the end is kept. They are redacted
+like the text, but a log holds more that no pattern knows: pass `hide`, and
+send only what is needed. A Kaido that refuses them gets the report without;
+`sent.logs` is how many it stored.
+
 The reporter in Kaido, and in its webhooks, is `user:<id>`, `visitor:<id>`,
 `agent:<agent>:<caller>` or `server:<name>`; `personId` gives a person's.
 
@@ -90,6 +96,11 @@ Requests from another site are refused; an app with clients that are not
 browsers says which to take with `allow`. `page` changes paths that hold a code.
 Fields in the form's `extra` reach `who`, `metadata` and `hide` as sent, so
 check them.
+
+With `logs: true` the route takes `logs` in the body as well, a list of
+`{ name, text }`, and a request of 2 MiB instead of 64 KiB. Without it they
+are ignored. The form has no field for them; pass them in `extra`, and tell
+people that they go along.
 
 ## The tools
 
