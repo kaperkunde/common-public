@@ -342,6 +342,12 @@ export type EnvironmentSpec = {
   /** Bash, run before a session starts; empty for none. */
   setupScript: string
   toolchain: Tool[]
+  /**
+   * The GitHub repositories it holds, as owner/name, without repeats. Left
+   * out when none was asked for; only a backend with `environments.repos`
+   * ever gets it.
+   */
+  repos?: string[]
   network: {
     /** The provider's usual hosts (package registries and the like). */
     defaultHosts: boolean

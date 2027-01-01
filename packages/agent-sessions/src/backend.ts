@@ -160,6 +160,12 @@ export interface SessionBackend {
     list(limit: number): Promise<Environment[]>
     /** Makes one, or gives the one of that name as it is; never changes one. */
     create?(spec: EnvironmentSpec): Promise<MadeEnvironment>
+    /**
+     * create_environment takes `repos`, the repositories the environment
+     * holds: for a provider whose saved environments bring their own. Without
+     * it the argument takes only the empty list.
+     */
+    repos?: true
   }
   /** `usage.plan` and `usage.tokens`. */
   usage?: {

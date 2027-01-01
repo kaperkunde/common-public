@@ -2217,7 +2217,7 @@ paths:
     post:
       operationId: create_environment
       summary: Make a coding agent environment
-      description: "Make a new coding agent environment for start_session: a setup script, the toolchain it must end up with (checked after the script) and the hosts it reaches. It only ever adds one: if one of that name is there it is answered as it is (created: false), so asking twice is safe. Never put a secret in it: the setup is kept in plain text. Show the owner the whole script and every extra host."
+      description: "Make a new coding agent environment for start_session: a setup script, the toolchain it must end up with (checked after the script) and the hosts it reaches. It only ever adds one: if one of that name is there it is answered as it is (created: false), so asking twice is safe. Never put a secret in it: the setup is kept in plain text. Show the owner the whole script and every extra host. repos takes only the empty list unless the provider's environments hold repositories of their own."
       tags:
         - environments.create
       x-tier: write
@@ -2275,6 +2275,15 @@ paths:
                   items:
                     type: string
                     maxLength: 300
+                repos:
+                  default: []
+                  description: "The GitHub repositories it holds, as owner/name, each on its default branch, at most 10. Left out: none."
+                  maxItems: 50
+                  type: array
+                  items:
+                    type: string
+                    minLength: 3
+                    maxLength: 140
               required:
                 - name
               additionalProperties: false

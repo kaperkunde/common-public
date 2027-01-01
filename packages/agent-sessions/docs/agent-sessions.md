@@ -118,7 +118,8 @@ is the capability signal**: a tool whose capability the provider lacks is not
 listed, and an argument a capability brings (`priority`, `model`,
 `connectors`) is not in the tool's input schema without it, so a strict
 client cannot even send it. The exceptions are `connectors`,
-`minimal`, and `extra_repos` at a limit of 0: they stay, taking only what
+`minimal`, `extra_repos` at a limit of 0, and `repos` of `create_environment`
+where environments hold no repositories: they stay, taking only what
 asks for nothing (`false`, an empty list). `optional_repo` brings no
 argument: with it `repo` is not required in the schema, without it it is.
 
@@ -224,28 +225,28 @@ Each takes the MCP tool's arguments and answers its structured answer; the
 full shapes are the tool schemas (`openapi.yaml`, components of each
 operation). In short:
 
-| Method                               | Params                                                                     | Result                                                                                                                             |
-| ------------------------------------ | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `_gg.pcp/sessions/get`               | `session_id`                                                               | `{session}`: the session's record, its usage limit (`limited`), usage, and the prompt it waits on                                  |
-| `_gg.pcp/sessions/status`            | `session_id`, `events`, `cursor?`, `messages`                              | `{session, state, recent, next_cursor, messages, last_text_at, last_event_at, last_compaction, context, usage, pending_*}`         |
-| `_gg.pcp/sessions/answer_permission` | `session_id`, `request_id`, `decision`, `expected_input?`, `message?`      | `{sent, decision, tool}`                                                                                                           |
-| `_gg.pcp/sessions/answer_question`   | `session_id`, `request_id`, `answers[]`, `decline?`                        | `{sent, declined, answers[]}`                                                                                                      |
-| `_gg.pcp/sessions/ask`               | `session_id`, `question`, `timeout_seconds`                                | `{answered, answer?, request_id, waited_seconds, taken_up, needs_wake, note}`                                                      |
-| `_gg.pcp/sessions/side_answer`       | `session_id`, `request_id`, `timeout_seconds`                              | as `_gg.pcp/sessions/ask`                                                                                                          |
-| `_gg.pcp/sessions/background`        | `session_id`                                                               | `{sent, acknowledged, moved}`                                                                                                      |
-| `_gg.pcp/sessions/compact`           | `session_id`, `instructions?`                                              | `{sent, command, compacted}`                                                                                                       |
-| `_gg.pcp/sessions/add_repos`         | `session_id`, `repos[]`                                                    | `{requested, already_attached, note}`                                                                                              |
-| `_gg.pcp/sessions/archive`           | `session_id`                                                               | `{archived, already}`                                                                                                              |
-| `_gg.pcp/sessions/unarchive`         | `session_id`                                                               | `{unarchived}`                                                                                                                     |
-| `_gg.pcp/sessions/delete`            | `session_id`                                                               | `{deleted, already?, reason?}`: `already` with `deleted: true`, `reason` (`not_supported`, `running`) with `deleted: false`        |
-| `_gg.pcp/environments/list`          | `limit`                                                                    | `{environments: [{id, name, kind}]}`                                                                                               |
-| `_gg.pcp/environments/create`        | `name`, `setup_script?`, `toolchain[]`, `default_hosts`, `allowed_hosts[]` | `{environment, created, note}`: made by name, never changed                                                                        |
-| `_gg.pcp/usage/plan`                 | none                                                                       | `{summary, five_hour, weekly[], extra_usage}`: windows in percent                                                                  |
-| `_gg.pcp/usage/tokens`               | `session_id?`, `since?`                                                    | `{scope, period_start, input_tokens, output_tokens, cached_tokens, cost, budget, by_model[]}`                                      |
-| `_gg.pcp/models/list`                | none                                                                       | `{models: [{id, label, context_tokens, tools, vision, default}], note}`                                                            |
-| `_gg.pcp/auth/status`                | none                                                                       | `{signed_in, state, email, organization, organization_id, plan, access_expires_at, renewable, login_pending, login_pending_until}` |
-| `_gg.pcp/auth/start`                 | none                                                                       | `{url, expires_at, next}`                                                                                                          |
-| `_gg.pcp/auth/finish`                | `code`                                                                     | `{signed_in, email, organization}`                                                                                                 |
+| Method                               | Params                                                                                | Result                                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `_gg.pcp/sessions/get`               | `session_id`                                                                          | `{session}`: the session's record, its usage limit (`limited`), usage, and the prompt it waits on                                  |
+| `_gg.pcp/sessions/status`            | `session_id`, `events`, `cursor?`, `messages`                                         | `{session, state, recent, next_cursor, messages, last_text_at, last_event_at, last_compaction, context, usage, pending_*}`         |
+| `_gg.pcp/sessions/answer_permission` | `session_id`, `request_id`, `decision`, `expected_input?`, `message?`                 | `{sent, decision, tool}`                                                                                                           |
+| `_gg.pcp/sessions/answer_question`   | `session_id`, `request_id`, `answers[]`, `decline?`                                   | `{sent, declined, answers[]}`                                                                                                      |
+| `_gg.pcp/sessions/ask`               | `session_id`, `question`, `timeout_seconds`                                           | `{answered, answer?, request_id, waited_seconds, taken_up, needs_wake, note}`                                                      |
+| `_gg.pcp/sessions/side_answer`       | `session_id`, `request_id`, `timeout_seconds`                                         | as `_gg.pcp/sessions/ask`                                                                                                          |
+| `_gg.pcp/sessions/background`        | `session_id`                                                                          | `{sent, acknowledged, moved}`                                                                                                      |
+| `_gg.pcp/sessions/compact`           | `session_id`, `instructions?`                                                         | `{sent, command, compacted}`                                                                                                       |
+| `_gg.pcp/sessions/add_repos`         | `session_id`, `repos[]`                                                               | `{requested, already_attached, note}`                                                                                              |
+| `_gg.pcp/sessions/archive`           | `session_id`                                                                          | `{archived, already}`                                                                                                              |
+| `_gg.pcp/sessions/unarchive`         | `session_id`                                                                          | `{unarchived}`                                                                                                                     |
+| `_gg.pcp/sessions/delete`            | `session_id`                                                                          | `{deleted, already?, reason?}`: `already` with `deleted: true`, `reason` (`not_supported`, `running`) with `deleted: false`        |
+| `_gg.pcp/environments/list`          | `limit`                                                                               | `{environments: [{id, name, kind}]}`                                                                                               |
+| `_gg.pcp/environments/create`        | `name`, `setup_script?`, `toolchain[]`, `default_hosts`, `allowed_hosts[]`, `repos[]` | `{environment, created, note}`: made by name, never changed                                                                        |
+| `_gg.pcp/usage/plan`                 | none                                                                                  | `{summary, five_hour, weekly[], extra_usage}`: windows in percent                                                                  |
+| `_gg.pcp/usage/tokens`               | `session_id?`, `since?`                                                               | `{scope, period_start, input_tokens, output_tokens, cached_tokens, cost, budget, by_model[]}`                                      |
+| `_gg.pcp/models/list`                | none                                                                                  | `{models: [{id, label, context_tokens, tools, vision, default}], note}`                                                            |
+| `_gg.pcp/auth/status`                | none                                                                                  | `{signed_in, state, email, organization, organization_id, plan, access_expires_at, renewable, login_pending, login_pending_until}` |
+| `_gg.pcp/auth/start`                 | none                                                                                  | `{url, expires_at, next}`                                                                                                          |
+| `_gg.pcp/auth/finish`                | `code`                                                                                | `{signed_in, email, organization}`                                                                                                 |
 
 Where ACP has, or is about to have, its own method, the extension steps
 aside: `rename` is ACP's `session/set_title`; a slash command is a
@@ -298,7 +299,10 @@ implement. A dotted capability (`compact.instructions`, `environments.create`,
 `usage.plan`) is a part of a larger one that a provider may lack while having
 the rest. A limit is not a capability: a provider that starts a session on
 one repository only sets `limits.extra_repos` to 0, and `start_session`
-then takes `extra_repos` only empty.
+then takes `extra_repos` only empty. Nor are an environment's repositories:
+a provider whose saved environments bring their own sets `environments.repos`,
+and `create_environment` then takes `repos` (at most 10, `owner/name`); any
+other takes `repos` only empty.
 
 Token figures (`token_usage`, `usage` in `get_session` and `session_status`)
 are counts of tokens in and out, per session and in total; `cost` is
@@ -384,7 +388,7 @@ checks the ones a backend can break.
    provider cannot honour is refused with code `unsupported`, naming the
    capability, never answered with something close. An argument that asks
    for nothing (`connectors: false`, `minimal: false`, an empty
-   `extra_repos`) is accepted.
+   `extra_repos` or `repos`) is accepted.
 7. **Interrupt is honest.** A provider that cannot stop a turn answers
    `acknowledged: false` with the reason in the session's note, never `true`.
 8. **Moving to the background stops nothing.** `background_work` never
@@ -443,7 +447,7 @@ table says what the code does).
 | `commands`             | `run_command`                                 |         ✓         |           –           |                ✓                 |
 | `repos.add`            | `add_session_repos`                           |         ✓         |           –           |                –                 |
 | `environments`         | `list_environments`                           |         ✓         |           ✓           |                ✓                 |
-| `environments.create`  | `create_environment`                          |         ✓         |           –           |                ✓                 |
+| `environments.create`  | `create_environment`                          |         ✓         |           ✓           |                ✓                 |
 | `usage.plan`           | `plan_usage`                                  |         ✓         |           ✓           |                –                 |
 | `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
@@ -458,7 +462,7 @@ table says what the code does).
 | `background`           | `background_work`                             |         ✓         |           –           |                ✓                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens; background_work moves commands and subagents, never a waiting MCP call; moved is true or null.
-- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); no background_work: Codex cloud takes nothing from outside while it runs; native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; environments are an operator's list, each bound to one repository and branch; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
+- **Codex cloud** (`codex_cloud`, kaperkunde/openai-sessions-mcp): interrupt_session answers acknowledged: false (Codex cloud cannot cancel); no background_work: Codex cloud takes nothing from outside while it runs; native prompts end the turn: state needs_answer for a question, else needs_permission, with a note and nothing to answer; a saved environment brings its own repositories (create_environment takes repos): a start in it names one of them, or none when it has none; one repository per session (extra_repos limit 0) and no connectors; sign-in is the Codex CLI's own: the code is the address the browser ends on.
 - **Self-hosted (opencode)** (`self_hosted`, kaperkunde/opencode-sessions-mcp (opencode serve, anomalyco/opencode)): no sign-in: the gateway's key is a secret PCP hands the service; no plan usage; a configured budget shows as token_usage's budget; no repos.add (a running session adds repositories itself, with a tool of its own) and no connectors; compact takes no instructions; background_work cannot tell whether anything was moved (moved: null); start_session is emulated (clone, worktree, setup script); environments are workspace templates, made with create_environment without network rules.
 
 <!-- provider-table:end -->

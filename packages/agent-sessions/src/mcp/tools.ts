@@ -20,7 +20,7 @@ import {
   providerInfo,
   type ToolName,
 } from "../capabilities"
-import { environmentSpec } from "../environment"
+import { environmentSpec, MAX_ENVIRONMENT_REPOS } from "../environment"
 import { Refusal, Unsupported } from "../errors"
 import { listSessions as listSessionsOf } from "../list"
 import {
@@ -1117,6 +1117,22 @@ export function sessionTools(
               .max(100)
               .default([])
               .describe("More hosts it may reach, at most 20 exact names."),
+            repos: environments.repos
+              ? z
+                  .array(z.string().min(3).max(140))
+                  .max(50)
+                  .default([])
+                  .describe(
+                    `The GitHub repositories it holds, as owner/name, each on its default branch, at most ${MAX_ENVIRONMENT_REPOS}. Left out: none.`,
+                  )
+              : // Takes only the empty list, which asks for nothing (rule 6).
+                z
+                  .array(z.string())
+                  .max(0)
+                  .optional()
+                  .describe(
+                    "This provider's environments hold no repositories: leave it out, or empty.",
+                  ),
           }),
           output: z.object({
             environment: EnvironmentSchema.describe("The environment."),
@@ -1142,6 +1158,7 @@ export function sessionTools(
                   toolchain: args.toolchain,
                   defaultHosts: args.default_hosts,
                   allowedHosts: args.allowed_hosts,
+                  repos: args.repos ?? [],
                 }),
               ),
             )

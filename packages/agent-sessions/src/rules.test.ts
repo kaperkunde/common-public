@@ -154,6 +154,23 @@ describe("environments", () => {
     ).toThrow(/secret/)
     expect(environmentSpec({ name: "Build" })).toMatchObject({ name: "Build" })
   })
+
+  it("hold repositories without repeats, and have none when none is asked for", () => {
+    const repos = (...asked: string[]) =>
+      environmentSpec({ name: "Build", repos: asked }).repos
+    expect(repos("acme/App", "acme/app", "acme/lib")).toEqual([
+      "acme/App",
+      "acme/lib",
+    ])
+    expect(environmentSpec({ name: "Build", repos: [] })).toEqual(
+      environmentSpec({ name: "Build" }),
+    )
+    expect(environmentSpec({ name: "Build" })).not.toHaveProperty("repos")
+    expect(() => repos("https://github.com/acme/app")).toThrow(/owner\/name/)
+    const many = Array.from({ length: 11 }, (_, i) => `acme/app-${i}`)
+    expect(repos(...many.slice(1))).toHaveLength(10)
+    expect(() => repos(...many)).toThrow(/at most 10/)
+  })
 })
 
 describe("secrets", () => {
