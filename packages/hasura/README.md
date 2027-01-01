@@ -129,13 +129,18 @@ The app's `kaperkunde.json`:
 
 ```bash
 kk-hasura sync            # render every not-yet-synced version, merge metadata, write kaperkunde.lock.json
-kk-hasura sync --check    # exit 1 on drift or an edited synced file; writes nothing (use it in CI)
+kk-hasura sync --check    # exit 1 on drift, an edited synced file or a shared version; writes nothing (use it in CI)
 ```
 
 - A migration is written to `migrationsDir/<version>_<name>/` with the same
   version and name the package gave it. Versions are only ever added, never
   rewritten: if the package or your `vars` change what an already-synced
   version renders to, sync fails.
+- No two folders in `migrationsDir` may share a version, your own migrations
+  included: Hasura tracks a migration by its version alone. `sync` (which then
+  writes nothing) and `sync --check` both fail and name the folders. Where a
+  package's migration meets one of yours, give yours another version, or list
+  the version in `adopted` if yours already creates the same objects.
 - `adopted` lists versions you already applied by hand (a live database with
   the objects under the same names): they are recorded in the lock, not
   written, and a package whose versions are all adopted writes no metadata.

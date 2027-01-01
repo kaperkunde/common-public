@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
 
 import { Document, isMap, isSeq, parseDocument } from "yaml"
 
@@ -48,7 +54,7 @@ export type SyncOptions = {
 export type SyncPlan = {
   /** Files to write, in order, as absolute path and full content. */
   writes: { path: string; content: string }[]
-  /** Everything wrong: drift, edited files, bad config. Non-empty means refuse. */
+  /** Everything wrong: drift, edited files, shared versions, bad config. Non-empty means refuse. */
   problems: string[]
   /** What the plan does, one line each. */
   notes: string[]
@@ -106,6 +112,17 @@ const readLock = (root: string): LockFile => {
   const path = join(root, LOCK_FILE)
   if (!existsSync(path)) return { lockfileVersion: 1, packages: {} }
   return JSON.parse(readFileSync(path, "utf8")) as LockFile
+}
+
+/** The versions that more than one of these migration folders carries. */
+const sharedVersions = (folders: Iterable<string>): [string, string[]][] => {
+  const byVersion = new Map<string, string[]>()
+  for (const folder of [...new Set(folders)].sort()) {
+    const version = /^(\d+)_/.exec(folder)?.[1]
+    if (version === undefined) continue
+    byVersion.set(version, [...(byVersion.get(version) ?? []), folder])
+  }
+  return [...byVersion].filter(([, sharing]) => sharing.length > 1)
 }
 
 /**
@@ -383,6 +400,23 @@ export const planSync = (options: SyncOptions): SyncPlan => {
     if (!(name in config.packages)) {
       problems.push(`${name}: in ${LOCK_FILE} but not in ${CONFIG_FILE}`)
     }
+  }
+
+  // Hasura tracks a migration by its version alone, so the whole folder counts:
+  // the app's own migrations, and those this plan is about to add.
+  const folders = existsSync(migrationsDir)
+    ? readdirSync(migrationsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+    : []
+  for (const path of pending.keys()) {
+    const folder = dirname(path)
+    if (dirname(folder) === migrationsDir) folders.push(basename(folder))
+  }
+  for (const [version, sharing] of sharedVersions(folders)) {
+    problems.push(
+      `${config.hasura.migrationsDir}: version ${version} is shared by ${sharing.join(", ")}; every migration needs its own`,
+    )
   }
 
   const lockText = serializeLock(newLock)
