@@ -5,9 +5,10 @@ import { renderEmail, type EmailContent, type EmailTheme } from "./template"
 /**
  * SMTP for one app, its settings read at run time under the app's own
  * prefix: `<PREFIX>_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM`,
- * `_REPLY_TO`. Unset, mail goes to localhost:1025, the Mailpit a dev stack
- * runs. Port 465 is implicit TLS; anything else upgrades with STARTTLS when
- * offered. Timeouts keep a stuck SMTP server from holding a sign-in.
+ * `_REPLY_TO`, `_ENVELOPE_FROM`, `_TLS_SERVERNAME`. Unset, mail goes to
+ * localhost:1025, the Mailpit a dev stack runs. Port 465 is implicit TLS;
+ * anything else upgrades with STARTTLS when offered. Timeouts keep a stuck
+ * SMTP server from holding a sign-in.
  */
 export type SmtpSettings = {
   host: string
@@ -16,6 +17,10 @@ export type SmtpSettings = {
   auth?: { user: string; pass: string }
   from: string
   replyTo?: string
+  /** The SMTP envelope's sender (`MAIL FROM`, where bounces go); the address in `from` when unset. */
+  envelopeFrom?: string
+  /** The name asked for and checked in the server's TLS certificate; `host` when unset. */
+  tlsServername?: string
 }
 
 export type SendEmailOptions = EmailContent & {
@@ -51,6 +56,10 @@ export function smtpSettings(
     ...(user && pass ? { auth: { user, pass } } : {}),
     from: read("FROM") ?? defaultFrom,
     ...(read("REPLY_TO") ? { replyTo: read("REPLY_TO") } : {}),
+    ...(read("ENVELOPE_FROM") ? { envelopeFrom: read("ENVELOPE_FROM") } : {}),
+    ...(read("TLS_SERVERNAME")
+      ? { tlsServername: read("TLS_SERVERNAME") }
+      : {}),
   }
 }
 
@@ -101,6 +110,7 @@ export function createMailer({
         port: s.port,
         secure: s.secure,
         ...(s.auth ? { auth: s.auth } : {}),
+        ...(s.tlsServername ? { tls: { servername: s.tlsServername } } : {}),
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 20_000,
@@ -112,6 +122,9 @@ export function createMailer({
       await transporter.sendMail({
         from: s.from,
         to,
+        // A set envelope replaces the one read from the headers, so it names
+        // the recipient too.
+        ...(s.envelopeFrom ? { envelope: { from: s.envelopeFrom, to } } : {}),
         replyTo: replyTo ?? s.replyTo,
         subject,
         text,

@@ -1,6 +1,15 @@
+import { once } from "node:events"
+import { createServer, type AddressInfo, type Server } from "node:net"
+import { createServer as createTlsServer } from "node:tls"
+
 import { describe, expect, it } from "vitest"
 
-import { renderEmail, smtpSettings, type EmailTheme } from "./index"
+import {
+  createMailer,
+  renderEmail,
+  smtpSettings,
+  type EmailTheme,
+} from "./index"
 import { firstLink } from "./testing"
 
 const theme: EmailTheme = {
@@ -161,6 +170,23 @@ describe("smtpSettings", () => {
     })
   })
 
+  it("reads the envelope sender and the TLS server name, blank as unset", () => {
+    const at = (env: Record<string, string>) =>
+      smtpSettings("SMTP", { defaultFrom: "x", env })
+    expect(
+      at({
+        SMTP_ENVELOPE_FROM: " bounce@mail.example ",
+        SMTP_TLS_SERVERNAME: "mail.example",
+      }),
+    ).toMatchObject({
+      envelopeFrom: "bounce@mail.example",
+      tlsServername: "mail.example",
+    })
+    const blank = at({ SMTP_ENVELOPE_FROM: " ", SMTP_TLS_SERVERNAME: "" })
+    expect(blank).not.toHaveProperty("envelopeFrom")
+    expect(blank).not.toHaveProperty("tlsServername")
+  })
+
   it("takes the card's width and the name's letter spacing from the theme", () => {
     const content = {
       heading: "Hi",
@@ -181,9 +207,111 @@ describe("smtpSettings", () => {
   })
 })
 
+/** Listens on a free local port and returns it. */
+async function listen(server: Server): Promise<string> {
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  return String((server.address() as AddressInfo).port)
+}
+
+const message = {
+  to: "b@example.com",
+  subject: "Hi",
+  heading: "Hi",
+  paragraphs: ["Hello."],
+  reason: "Because.",
+}
+
+describe("createMailer's envelope sender", () => {
+  /** Sends one message to a plain SMTP server and returns the lines it got. */
+  async function sent(env: Record<string, string>): Promise<string[]> {
+    const lines: string[] = []
+    const server = createServer((socket) => {
+      let buffer = ""
+      let inData = false
+      socket.write("220 test\r\n")
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString()
+        const parts = buffer.split("\r\n")
+        buffer = parts.pop() ?? ""
+        for (const line of parts) {
+          lines.push(line)
+          if (inData && line !== ".") continue
+          inData = line === "DATA"
+          socket.write(inData ? "354 go on\r\n" : "250 ok\r\n")
+        }
+      })
+    })
+    const port = await listen(server)
+    try {
+      await createMailer({
+        prefix: "APP_SMTP",
+        defaultFrom: "App <noreply@app.example>",
+        theme,
+        env: { APP_SMTP_HOST: "127.0.0.1", APP_SMTP_PORT: port, ...env },
+      }).send(message)
+    } finally {
+      server.close()
+    }
+    return lines
+  }
+
+  it("is the From address when unset", async () => {
+    const lines = await sent({})
+    expect(lines).toContain("MAIL FROM:<noreply@app.example>")
+    expect(lines).toContain("RCPT TO:<b@example.com>")
+  })
+
+  it("is the one set, with the From header and the recipient unchanged", async () => {
+    const lines = await sent({ APP_SMTP_ENVELOPE_FROM: "bounce@mail.example" })
+    expect(lines).toContain("MAIL FROM:<bounce@mail.example>")
+    expect(lines).toContain("RCPT TO:<b@example.com>")
+    expect(lines).toContain("From: App <noreply@app.example>")
+  })
+})
+
+describe("createMailer's TLS server name", () => {
+  /** The name the client asks for; the handshake ends there, with no certificate. */
+  async function asked(env: Record<string, string>): Promise<string[]> {
+    const names: string[] = []
+    const server = createTlsServer({
+      SNICallback: (name, done) => {
+        names.push(name)
+        done(new Error("no certificate"))
+      },
+    })
+    server.on("tlsClientError", () => {})
+    const port = await listen(server)
+    try {
+      await expect(
+        createMailer({
+          prefix: "APP_SMTP",
+          defaultFrom: "noreply@app.example",
+          theme,
+          env: {
+            APP_SMTP_HOST: "localhost",
+            APP_SMTP_PORT: port,
+            APP_SMTP_SECURE: "true",
+            ...env,
+          },
+        }).send(message),
+      ).rejects.toThrow()
+    } finally {
+      server.close()
+    }
+    return names
+  }
+
+  it("is the host when unset, and the one set otherwise", async () => {
+    expect(new Set(await asked({}))).toEqual(new Set(["localhost"]))
+    expect(
+      new Set(await asked({ APP_SMTP_TLS_SERVERNAME: "mail.example" })),
+    ).toEqual(new Set(["mail.example"]))
+  })
+})
+
 describe("createMailer", () => {
   it("draws with the app's own render when it brings one", async () => {
-    const { createMailer } = await import("./index")
     const seen: string[] = []
     const mailer = createMailer({
       prefix: "TEST_SMTP",
