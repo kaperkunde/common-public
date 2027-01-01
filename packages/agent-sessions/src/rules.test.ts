@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  CAPABILITIES,
   capabilitiesOf,
   OPERATIONS,
   operationsFor,
@@ -57,6 +58,13 @@ describe("capabilities", () => {
     const known = new Set(capabilitiesOf(fakeHarness().backend))
     for (const p of PROVIDERS)
       for (const c of p.capabilities) expect(known, p.kind).toContain(c)
+  })
+
+  it("of each known provider are in CAPABILITIES' order, as describeProfile compares them", () => {
+    for (const p of PROVIDERS)
+      expect(p.capabilities, p.kind).toEqual(
+        CAPABILITIES.filter((c) => p.capabilities.includes(c)),
+      )
   })
 })
 
