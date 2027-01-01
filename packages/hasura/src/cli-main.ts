@@ -5,7 +5,8 @@ import { runSync } from "./sync/sync"
 const USAGE = `Usage: kk-hasura sync [--check] [--root <dir>]
 
   sync           render packages' migrations and metadata into the app
-  sync --check   exit non-zero on drift or an edited synced file; writes nothing
+  sync --check   exit non-zero on drift, an edited synced file or a version
+                 two migrations share; writes nothing
 `
 
 export const main = (argv: string[], log: (line: string) => void): number => {

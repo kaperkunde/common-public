@@ -233,6 +233,77 @@ describe("kk-hasura sync", () => {
     })
   })
 
+  describe("migration versions", () => {
+    const app = (s: ReturnType<typeof setup>, folder: string) => {
+      write(join(s.migrations, folder, "up.sql"), "select 1;\n")
+      write(join(s.migrations, folder, "down.sql"), "select 1;\n")
+    }
+
+    it("refuses to write a version the app already uses under another name", () => {
+      const s = setup()
+      app(s, "1788000000000_mine")
+      for (const check of [true, false]) {
+        const result = s.run(check)
+        expect(result.ok).toBe(false)
+        expect(result.plan.problems).toEqual([
+          "hasura/migrations/main: version 1788000000000 is shared by 1788000000000_init, 1788000000000_mine; every migration needs its own",
+        ])
+      }
+      expect(existsSync(join(s.migrations, "1788000000000_init"))).toBe(false)
+      expect(existsSync(join(s.root, "kaperkunde.lock.json"))).toBe(false)
+    })
+
+    it("fails when two of the app's own migrations share a version", () => {
+      const s = setup()
+      s.run()
+      app(s, "1700000000000_one")
+      app(s, "1700000000000_two")
+      for (const check of [true, false]) {
+        const result = s.run(check)
+        expect(result.ok).toBe(false)
+        expect(result.lines.join("\n")).toContain(
+          "1700000000000_one, 1700000000000_two",
+        )
+      }
+    })
+
+    it("fails when two migrations about to be written share a version", () => {
+      const s = setup({
+        migrations: {
+          "1788000000000_a": { up: "a", down: "b" },
+          "1788000000000_b": { up: "c", down: "d" },
+        },
+      })
+      const result = s.run()
+      expect(result.ok).toBe(false)
+      expect(result.lines.join("\n")).toContain(
+        "1788000000000_a, 1788000000000_b",
+      )
+      expect(existsSync(s.migrations)).toBe(false)
+    })
+
+    it("accepts the app's own folder for an adopted version", () => {
+      const s = setup(undefined, {
+        vars: { prefix: "credit_" },
+        adopted: ["1788000000000"],
+      })
+      app(s, "1788000000000_mine")
+      expect(s.run().ok).toBe(true)
+      expect(s.run(true).ok).toBe(true)
+    })
+
+    it("looks at versioned folders only", () => {
+      const s = setup()
+      app(s, "1700000000000_one")
+      write(join(s.migrations, "1700000000000_one.md"), "notes\n")
+      write(join(s.migrations, "1788000000000_old.up.sql"), "select 1;\n")
+      app(s, "drafts_one")
+      app(s, "drafts_two")
+      expect(s.run().ok).toBe(true)
+      expect(s.run(true).ok).toBe(true)
+    })
+  })
+
   describe("adopted versions", () => {
     it("records the version in the lock without writing any file", () => {
       const s = setup(undefined, {
