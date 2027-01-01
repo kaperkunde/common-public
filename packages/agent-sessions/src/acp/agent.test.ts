@@ -281,6 +281,24 @@ describe("the ACP door", () => {
     ).toBe(-32601)
   })
 
+  it("deletes a session only with the capability", async () => {
+    const { request, h } = client({})
+    const id = h.addSession()
+    const params = { session_id: id }
+    const core = client({ backend: coreOf(h.backend) })
+    expect(
+      (await core.request("_gg.pcp/sessions/delete", params)).error,
+    ).toMatchObject({ code: -32601, data: { "gg.pcp/error": "unsupported" } })
+    expect((await request("_gg.pcp/sessions/delete", params)).result).toEqual({
+      deleted: true,
+      already: false,
+    })
+    expect((await request("_gg.pcp/sessions/delete", params)).result).toEqual({
+      deleted: true,
+      already: true,
+    })
+  })
+
   it("speaks newline-delimited JSON over stdio", async () => {
     const input = new PassThrough()
     const output = new PassThrough()

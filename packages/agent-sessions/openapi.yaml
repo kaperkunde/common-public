@@ -40,6 +40,8 @@ tags:
     description: Needs the usage.tokens capability.
   - name: archive
     description: Needs the archive capability.
+  - name: delete
+    description: Needs the delete capability.
   - name: rename
     description: Needs the rename capability.
   - name: models
@@ -95,6 +97,7 @@ paths:
                         - usage.plan
                         - usage.tokens
                         - archive
+                        - delete
                         - rename
                         - models
                         - signin
@@ -743,6 +746,63 @@ paths:
                     additionalProperties: false
                 required:
                   - session
+                additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "501":
+          $ref: "#/components/responses/Error501"
+        "502":
+          $ref: "#/components/responses/Error502"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      operationId: delete_session
+      summary: Delete a coding agent session
+      description: "Delete a coding agent session for good, at the provider: nothing brings it back (archive_session only puts it away). Delete only what the owner asked to delete. One that is still working is left as it is (deleted: false, reason: running): interrupt_session first. One that is already gone is no error (already: true)."
+      tags:
+        - delete
+      x-tier: destructive
+      x-capability: delete
+      x-acp-method: _gg.pcp/sessions/delete
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          description: "The session's id, as list_sessions or start_session gave it (opaque: pass it as it is)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: "The operation's answer: the MCP tool's structured answer."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    description: "Whether the provider no longer has it. false: nothing was changed."
+                  already:
+                    description: "With deleted true: whether it was gone before."
+                    type: boolean
+                  reason:
+                    description: "With deleted false: why. not_supported: the provider will not delete this session. running: it is still working."
+                    type: string
+                    enum:
+                      - not_supported
+                      - running
+                required:
+                  - deleted
                 additionalProperties: false
         "400":
           $ref: "#/components/responses/Error400"

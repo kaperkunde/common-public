@@ -47,6 +47,11 @@ export type Harness = {
     requestId: string,
     input: Record<string, unknown>,
   ): void
+  /**
+   * The host will refuse to delete this session, with `delete`. Left out:
+   * the provider has no such case, and the suite does not check it.
+   */
+  refusesDeletion?(id: string): void
   /** The answers to prompts that reached the session, oldest first. */
   answers(): { requestId: string; response: Sent }[]
 }
@@ -63,6 +68,7 @@ type FakeSession = {
   title: string
   repos: string[]
   archived: boolean
+  undeletable?: true
   /** Oldest first. */
   items: Item[]
   pending?: Pending
@@ -77,6 +83,7 @@ type FakeSession = {
 }
 
 export type FakeHarness = Harness & {
+  refusesDeletion(id: string): void
   /** What a session was sent, oldest first, with priority and model. */
   sent(id: string): FakeSession["sent"]
   /** What start got, oldest first. */
@@ -285,6 +292,17 @@ export function fakeHarness(): FakeHarness {
         get(id).archived = false
       },
     },
+    deletion: {
+      async delete(id) {
+        const s = sessions.get(id)
+        if (!s) return { deleted: true, already: true }
+        if (["working", "needs_permission", "needs_answer"].includes(state(s)))
+          return { deleted: false, reason: "running" }
+        if (s.undeletable) return { deleted: false, reason: "not_supported" }
+        sessions.delete(id)
+        return { deleted: true, already: false }
+      },
+    },
     titles: {
       async set(id, title) {
         get(id).title = title
@@ -453,6 +471,9 @@ export function fakeHarness(): FakeHarness {
       ask(id, requestId, "permission", tool, input),
     askQuestion: (id, requestId, input) =>
       ask(id, requestId, "question", "AskUserQuestion", input),
+    refusesDeletion(id) {
+      get(id).undeletable = true
+    },
     answers: () => sent,
     sent: (id) => get(id).sent,
     starts: () => starts,

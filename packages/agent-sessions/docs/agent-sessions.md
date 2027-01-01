@@ -209,6 +209,7 @@ structured answer.
 | `token_usage`        | read        | `usage.tokens`        | `_gg.pcp/usage/tokens`: a session's live figure is also ACP's usage_update                                                                                                      | `GET /usage/tokens`                                      |
 | `archive_session`    | write       | `archive`             | `_gg.pcp/sessions/archive`: session/archive once ACP's archive RFD is stable                                                                                                    | `POST /sessions/{session_id}/archive`                    |
 | `unarchive_session`  | write       | `archive`             | `_gg.pcp/sessions/unarchive`: session/unarchive once ACP's archive RFD is stable                                                                                                | `POST /sessions/{session_id}/unarchive`                  |
+| `delete_session`     | destructive | `delete`              | `_gg.pcp/sessions/delete`: ACP's own session/delete has an empty answer, which cannot say that a session was not deleted, or why                                                | `DELETE /sessions/{session_id}`                          |
 | `rename_session`     | write       | `rename`              | `session/set_title`                                                                                                                                                             | `PATCH /sessions/{session_id}`                           |
 | `list_models`        | read        | `models`              | `_gg.pcp/models/list`: a session's model is also its config option of category model                                                                                            | `GET /models`                                            |
 | `login_status`       | read        | `signin`              | `_gg.pcp/auth/status`                                                                                                                                                           | `GET /auth/status`                                       |
@@ -236,6 +237,7 @@ operation). In short:
 | `_gg.pcp/sessions/add_repos`         | `session_id`, `repos[]`                                                    | `{requested, already_attached, note}`                                                                                              |
 | `_gg.pcp/sessions/archive`           | `session_id`                                                               | `{archived, already}`                                                                                                              |
 | `_gg.pcp/sessions/unarchive`         | `session_id`                                                               | `{unarchived}`                                                                                                                     |
+| `_gg.pcp/sessions/delete`            | `session_id`                                                               | `{deleted, already?, reason?}`: `already` with `deleted: true`, `reason` (`not_supported`, `running`) with `deleted: false`        |
 | `_gg.pcp/environments/list`          | `limit`                                                                    | `{environments: [{id, name, kind}]}`                                                                                               |
 | `_gg.pcp/environments/create`        | `name`, `setup_script?`, `toolchain[]`, `default_hosts`, `allowed_hosts[]` | `{environment, created, note}`: made by name, never changed                                                                        |
 | `_gg.pcp/usage/plan`                 | none                                                                       | `{summary, five_hour, weekly[], extra_usage}`: windows in percent                                                                  |
@@ -251,6 +253,9 @@ aside: `rename` is ACP's `session/set_title`; a slash command is a
 `archive` becomes ACP's `session/archive` and `session/unarchive` (and the
 `archived` filter of `session/list`) once ACP's Session Archive RFD is
 stable, the extension methods then staying as aliases for one version;
+`_gg.pcp/sessions/delete` stays beside ACP's `session/delete`, which only
+takes a session off `session/list` and has an empty answer, so it cannot say
+that a session was not deleted, or why; the ACP door does not serve it;
 `_gg.pcp/sessions/status` keeps its name beside ACP's proposed
 `session/status`, which says only whether a session is open. Live token
 figures are ACP's `usage_update` (`used`, `size`, `cost`), which
@@ -277,6 +282,7 @@ the arguments it brings are not taken.
 | `usage.plan`           | Plan or budget usage in percent of windows, with reset times.                                                                                                                                      |
 | `usage.tokens`         | Usage in tokens, and in money where prices are known.                                                                                                                                              |
 | `archive`              | Sessions are archived and brought back.                                                                                                                                                            |
+| `delete`               | Sessions can be deleted for good, at the host (rule 10).                                                                                                                                           |
 | `rename`               | Sessions can be renamed.                                                                                                                                                                           |
 | `models`               | Models are listed; `start_session` and `send_message` take `model`.                                                                                                                                |
 | `signin`               | The owner signs the provider in from PCP's page (never through an assistant).                                                                                                                      |
@@ -392,6 +398,15 @@ checks the ones a backend can break.
 9. **Signed out says so.** When the provider is signed out, or its model
    gateway refuses its key, every operation answers code `signed_out` in one
    line; a provider with a sign-in has `signin`.
+10. **Deleted means gone.** `delete_session` answers `deleted: true` only
+    when the host no longer has the session; archiving it, or forgetting a
+    local record of it, is never reported as deleted. `already: true` says
+    it was gone before, which is no error, so the call can be repeated. Of a
+    session that is not deleted nothing is changed, and `reason` says why:
+    `running` while it is at work (`working`, `needs_permission` or
+    `needs_answer`; the caller interrupts it first), `not_supported` when the
+    host refuses to delete it. Any other failure is an error (section 7). A
+    provider that cannot delete at all does not have `delete`.
 
 ## 7. Errors
 
@@ -432,6 +447,7 @@ table says what the code does).
 | `usage.plan`           | `plan_usage`                                  |         ✓         |           ✓           |                –                 |
 | `usage.tokens`         | `token_usage`                                 |         –         |           –           |                ✓                 |
 | `archive`              | `archive_session`, `unarchive_session`        |         ✓         |           –           |                ✓                 |
+| `delete`               | `delete_session`                              |         –         |           –           |                –                 |
 | `rename`               | `rename_session`                              |         ✓         |           ✓           |                ✓                 |
 | `models`               | `list_models`; `model` on start and send      |         –         |           –           |                ✓                 |
 | `signin`               | `login_status`, `login_start`, `login_finish` |         ✓         |           ✓           |                –                 |

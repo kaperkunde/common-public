@@ -41,6 +41,7 @@ const MEMBERS: Record<Capability, (keyof SessionBackend)[]> = {
   "usage.plan": ["usage"],
   "usage.tokens": ["usage"],
   archive: ["archive"],
+  delete: ["deletion"],
   rename: ["titles"],
   models: ["models"],
   signin: ["signin"],
@@ -200,6 +201,75 @@ export function describeBackend(name: string, harness: () => Harness) {
       )
       await ok("unarchive_session", { session_id: other })
       expect(await ids(false)).toEqual([id, other].sort())
+    })
+
+    it("deletes a session for good, and a second call is no error", async () => {
+      const { h, caps, call, ok } = tools()
+      if (!caps.has("delete")) return
+      const id = h.addSession()
+      const other = h.addSession()
+      const gone = async (session_id: string) => {
+        const { sessions } = await ok("list_sessions", {
+          include_archived: true,
+        })
+        expect(sessions.map((s: { id: string }) => s.id)).not.toContain(
+          session_id,
+        )
+        expect(codeOf(await call("get_session", { session_id }))).toBe(
+          "not_found",
+        )
+      }
+      expect(await ok("delete_session", { session_id: id })).toEqual({
+        deleted: true,
+        already: false,
+      })
+      await gone(id)
+      expect(await ok("delete_session", { session_id: id })).toEqual({
+        deleted: true,
+        already: true,
+      })
+      await ok("get_session", { session_id: other })
+      if (!caps.has("archive")) return
+      // Archived is not deleted: there is still something to delete.
+      await ok("archive_session", { session_id: other })
+      expect(await ok("delete_session", { session_id: other })).toEqual({
+        deleted: true,
+        already: false,
+      })
+      await gone(other)
+    })
+
+    it("leaves a working session as it is when asked to delete it", async () => {
+      const { h, caps, ok } = tools()
+      if (!caps.has("delete")) return
+      const id = h.addSession()
+      h.hear(id, "Go")
+      const before = await ok("session_status", { session_id: id })
+      expect(before.state).toBe("working")
+      expect(await ok("delete_session", { session_id: id })).toEqual({
+        deleted: false,
+        reason: "running",
+      })
+      const after = await ok("session_status", { session_id: id })
+      expect(after.state).toBe("working")
+      expect(after.recent).toEqual(before.recent)
+      h.endTurn(id, "Done")
+      expect(await ok("delete_session", { session_id: id })).toEqual({
+        deleted: true,
+        already: false,
+      })
+    })
+
+    it("says when the host will not delete a session", async () => {
+      const { h, caps, ok } = tools()
+      if (!caps.has("delete") || !h.refusesDeletion) return
+      const id = h.addSession()
+      h.refusesDeletion(id)
+      expect(await ok("delete_session", { session_id: id })).toEqual({
+        deleted: false,
+        reason: "not_supported",
+      })
+      await ok("get_session", { session_id: id })
     })
 
     it("renames a session", async () => {
