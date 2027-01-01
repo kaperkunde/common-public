@@ -137,6 +137,10 @@ const title = z.string().min(1).max(200).refine(isTitle, {
     "One line of visible characters: no control, bidi or zero-width characters.",
 })
 
+const repo = z.string().min(3).max(140)
+const REPO_MEANS =
+  "The GitHub repository it works in, as owner/name: cloned, with a branch to push to."
+
 export type SessionToolsOptions = {
   /**
    * The prompts answered so far, shared by every door and request of one
@@ -330,16 +334,16 @@ export function sessionTools(
       title: `Start a ${name} session`,
       description: described(
         "start_session",
-        `Start a new ${name} session on a GitHub repository, with a task as its first message${environments ? ", in the environment environment_id names (list_environments) or the provider's default" : ""}. It starts working at once. Start only what the owner asked for. After a failure, look in list_sessions before trying again: a start is never retried, and an error that says a session started names it.`,
+        `Start a new ${name} session on a GitHub repository${backend.optionalRepo ? " (or on none, with repo left out)" : ""}, with a task as its first message${environments ? ", in the environment environment_id names (list_environments) or the provider's default" : ""}. It starts working at once. Start only what the owner asked for. After a failure, look in list_sessions before trying again: a start is never retried, and an error that says a session started names it.`,
       ),
       input: z.object({
-        repo: z
-          .string()
-          .min(3)
-          .max(140)
-          .describe(
-            "The GitHub repository it works in, as owner/name: cloned, with a branch to push to.",
-          ),
+        repo: backend.optionalRepo
+          ? repo
+              .optional()
+              .describe(
+                `${REPO_MEANS} Left out: a session without a repository, which takes no branch or extra_repos.`,
+              )
+          : repo.describe(REPO_MEANS),
         task: z
           .string()
           .min(1)
@@ -356,14 +360,25 @@ export function sessionTools(
               .describe(
                 "The branch the session starts from. Omit for the provider-resolved repository default.",
               )
-          : z
-              .string()
-              .min(1)
-              .max(200)
-              .default("main")
-              .describe(
-                "The branch of repo the session starts from. Default main.",
-              ),
+          : backend.optionalRepo
+            ? // The default is only described here and filled in by startSpec:
+              // without a repo, a branch that was given is refused.
+              z
+                .string()
+                .min(1)
+                .max(200)
+                .optional()
+                .describe(
+                  "The branch of repo the session starts from. Default main, with a repo.",
+                )
+            : z
+                .string()
+                .min(1)
+                .max(200)
+                .default("main")
+                .describe(
+                  "The branch of repo the session starts from. Default main.",
+                ),
         ...(limits.extra_repos > 0
           ? {
               extra_repos: z
@@ -503,7 +518,8 @@ export function sessionTools(
         }
         const started = await backend.start(
           startSpec({
-            repo: a.repo,
+            ...(a.repo !== undefined ? { repo: a.repo } : {}),
+            optionalRepo: backend.optionalRepo,
             task: a.task,
             branch: a.branch,
             providerDefaultBranch: backend.providerDefaultBranch,

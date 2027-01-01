@@ -22,6 +22,7 @@ const ARGUMENTS: Partial<Record<Capability, string>> = {
   priority: "`send_message.priority`",
   connectors: "`start_session.connectors`",
   minimal: "`start_session.minimal`",
+  optional_repo: "`start_session` without `repo`",
   models: "`model` on start and send",
 }
 

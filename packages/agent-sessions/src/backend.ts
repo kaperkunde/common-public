@@ -94,6 +94,12 @@ export interface SessionBackend {
    */
   minimal?: true
   /**
+   * `optional_repo`: start_session may leave `repo` out, and start then gets
+   * an empty `repos`. What a provider cannot start that way (an environment
+   * that needs a repository, say) it refuses itself.
+   */
+  optionalRepo?: true
+  /**
    * `background`: moves what the session waits on (commands, subagents) to
    * the background. It keeps running, and the turn goes on; nothing is ever
    * stopped for it. With nothing to move it changes nothing.

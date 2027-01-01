@@ -273,6 +273,7 @@ export function fakeHarness(): FakeHarness {
     priority: true,
     connectors: { default: false },
     minimal: true,
+    optionalRepo: true,
     archive: {
       async archive(id) {
         const s = get(id)

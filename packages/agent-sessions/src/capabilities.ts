@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "priority",
   "connectors",
   "minimal",
+  "optional_repo",
   "background",
 ] as const
 export type Capability = (typeof CAPABILITIES)[number]
@@ -85,6 +86,8 @@ export const CAPABILITY_MEANING: Record<Capability, string> = {
     "A session can be given the owner's connectors, such as PCP (start_session connectors).",
   minimal:
     "A session can be started with only the built-in tools for code, shell and Git (start_session minimal); the start's note says what could not be left out.",
+  optional_repo:
+    "A session can start without a repository (start_session without repo).",
   background:
     "The work a session waits on can be moved to the background, where it goes on, so that a waiting message is taken up sooner (background_work).",
 }
@@ -358,6 +361,7 @@ export function capabilitiesOf(backend: SessionBackend): Capability[] {
     priority: !!backend.priority,
     connectors: !!backend.connectors,
     minimal: !!backend.minimal,
+    optional_repo: !!backend.optionalRepo,
     background: !!backend.background,
   }
   return CAPABILITIES.filter((c) => has[c])

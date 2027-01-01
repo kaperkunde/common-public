@@ -47,6 +47,7 @@ const MEMBERS: Record<Capability, (keyof SessionBackend)[]> = {
   priority: ["priority"],
   connectors: ["connectors"],
   minimal: ["minimal"],
+  optional_repo: ["optionalRepo"],
   background: ["background"],
 }
 
@@ -478,6 +479,19 @@ export function describeBackend(name: string, harness: () => Harness) {
       const started = await ok("start_session", { ...start, minimal: true })
       // Connectors it could not leave out are said in the note.
       if (started.connectors.length > 0) expect(started.note).toBeTruthy()
+    })
+
+    it("starts a session without a repository, or refuses to", async () => {
+      const { caps, call, ok } = tools()
+      const start = { task: "Look into it" }
+      if (!caps.has("optional_repo")) {
+        const r = await call("start_session", start)
+        expect(codeOf(r)).toBe("invalid_arguments")
+        return
+      }
+      const branch = { ...start, branch: "main" }
+      expect(codeOf(await call("start_session", branch))).toBe("refused")
+      expect((await ok("start_session", start)).repos).toEqual([])
     })
   })
 }

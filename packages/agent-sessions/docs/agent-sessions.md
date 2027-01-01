@@ -119,7 +119,8 @@ listed, and an argument a capability brings (`priority`, `model`,
 `connectors`) is not in the tool's input schema without it, so a strict
 client cannot even send it. The exceptions are `connectors`,
 `minimal`, and `extra_repos` at a limit of 0: they stay, taking only what
-asks for nothing (`false`, an empty list).
+asks for nothing (`false`, an empty list). `optional_repo` brings no
+argument: with it `repo` is not required in the schema, without it it is.
 
 ### 1.2 Versioning
 
@@ -158,7 +159,7 @@ How the core rides on ACP:
   working at once, so `session/new` answers the started session's id, and the start's
   answer (`start_session`'s) in the result's `_meta`. A `session/new`
   without `repo` and `task` is refused with `-32602`: these sessions start on
-  a repository with a task.
+  a repository with a task. With `optional_repo` only `task` is required.
 - **Send** is `session/prompt` with the message as text, and `priority` or
   `model` in `_meta["gg.pcp/agent_sessions"]`. Over ACP v1 the prompt
   request answers when the turn ends (`stopReason`), with `session/update`
@@ -282,6 +283,7 @@ the arguments it brings are not taken.
 | `priority`             | `send_message` takes `priority` for a busy session: `later` queues the message for after the turn, `next` steers the current turn with it, `now` interrupts the turn and goes on with the message. |
 | `connectors`           | `start_session` takes `connectors`: whether the session gets the owner's MCP servers (PCP).                                                                                                        |
 | `minimal`              | `start_session` takes `minimal`: only the built-in tools for code, shell and Git; the start's `note` says what could not be left out.                                                              |
+| `optional_repo`        | `start_session` may leave `repo` out: the session starts without a repository. `branch` or `extra_repos` without `repo` is refused.                                                                |
 | `background`           | The work a session waits on can be moved to the background (`background_work`): it keeps running, and the session goes on with its turn.                                                           |
 
 In code each capability is an optional member of `SessionBackend`
@@ -436,6 +438,7 @@ table says what the code does).
 | `priority`             | `send_message.priority`                       |         ✓         |           –           |                ✓                 |
 | `connectors`           | `start_session.connectors`                    |         ✓         |           –           |                –                 |
 | `minimal`              | `start_session.minimal`                       |         –         |           –           |                –                 |
+| `optional_repo`        | `start_session` without `repo`                |         –         |           ✓           |                –                 |
 | `background`           | `background_work`                             |         ✓         |           –           |                ✓                 |
 
 - **Claude Code cloud** (`claude_code_cloud`, not published): no model choice (model is read-only; /model through run_command); usage in plan percent, never tokens; background_work moves commands and subagents, never a waiting MCP call; moved is true or null.

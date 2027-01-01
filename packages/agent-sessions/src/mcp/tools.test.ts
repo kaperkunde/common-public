@@ -168,6 +168,33 @@ describe("sessionTools", () => {
     },
   )
 
+  it("starts without a repository only when the backend opts in", async () => {
+    const h = fakeHarness()
+    const required = (b: SessionBackend) =>
+      sessionTools(b)
+        .find((t) => t.name === "start_session")!
+        .inputSchema().required
+    expect(required(h.backend)).toEqual(["task"])
+    expect(required(coreOf(h.backend))).toEqual(["repo", "task"])
+    const task = "Look into it"
+    const core = sessionTools(coreOf(h.backend))
+    expect(code(await callSessionTool(core, "start_session", { task }))).toBe(
+      "invalid_arguments",
+    )
+    const tools = sessionTools(h.backend)
+    for (const more of [{ branch: "main" }, { extra_repos: ["a/b"] }])
+      expect(
+        code(await callSessionTool(tools, "start_session", { task, ...more })),
+      ).toBe("refused")
+    expect(h.starts()).toEqual([])
+    await callSessionTool(tools, "start_session", { task })
+    await callSessionTool(tools, "start_session", { task, repo: "a/b" })
+    expect(h.starts().map((s) => s.repos)).toEqual([
+      [],
+      [{ repo: "a/b", branch: "main" }],
+    ])
+  })
+
   it("answers each error with its code, and a fault without its words", async () => {
     const h = fakeHarness()
     const failing = (error: Error): SessionBackend => ({

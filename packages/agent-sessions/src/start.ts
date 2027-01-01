@@ -18,6 +18,11 @@ export const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/
 /** A model's id as list_models answers them: no spaces or control characters. */
 export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/
 
+function checkTask(task: string): void {
+  if (task.trim() === "")
+    throw new StartRefusal("task is the first message: say what to do.")
+}
+
 /**
  * A repository, a branch and a task that is not blank. The task is a JSON
  * message, so a leading / or ! is nothing special.
@@ -27,8 +32,7 @@ export function checkStart(
   task: string,
   branch: string | undefined,
 ): void {
-  if (task.trim() === "")
-    throw new StartRefusal("task is the first message: say what to do.")
+  checkTask(task)
   if (!GITHUB_REPO.test(repo))
     throw new StartRefusal("repo is a GitHub repository, as owner/name.")
   if (branch !== undefined && !BRANCH.test(branch))
@@ -76,9 +80,35 @@ export function taskTitle(task: string): string {
   return task.replace(/\s+/g, " ").trim().slice(0, 75)
 }
 
+/** The repositories of a start, with the task checked; none without a repo. */
+function askedRepos(
+  asked: Parameters<typeof startSpec>[0],
+  task: string,
+): StartSpec["repos"] {
+  const { repo, extraRepos = [] } = asked
+  if (repo === undefined && asked.optionalRepo) {
+    checkTask(task)
+    if (asked.branch !== undefined)
+      throw new StartRefusal(
+        "branch is a branch of repo: give repo too, or leave branch out.",
+      )
+    if (extraRepos.length > 0)
+      throw new StartRefusal(
+        "extra_repos come beside repo: give repo too, or leave extra_repos out.",
+      )
+    return []
+  }
+  const branch =
+    asked.branch ?? (asked.providerDefaultBranch ? undefined : "main")
+  // Without the capability a missing repo is refused as a malformed one is.
+  checkStart(repo ?? "", task, branch)
+  return startRepos(repo ?? "", branch, extraRepos, asked.maxExtraRepos)
+}
+
 /** A start as a caller asks for it, checked and made ready to send. */
 export function startSpec(asked: {
-  repo: string
+  /** Left out only with optionalRepo: a session without a repository. */
+  repo?: string
   task: string
   branch?: string
   extraRepos?: string[]
@@ -91,17 +121,11 @@ export function startSpec(asked: {
   maxExtraRepos?: number
   /** Preserve an omitted branch so the provider can choose its repository default. */
   providerDefaultBranch?: boolean
+  /** The provider starts sessions without a repository too. */
+  optionalRepo?: boolean
 }): StartSpec {
   const task = asked.task.trim()
-  const branch =
-    asked.branch ?? (asked.providerDefaultBranch ? undefined : "main")
-  checkStart(asked.repo, task, branch)
-  const repos = startRepos(
-    asked.repo,
-    branch,
-    asked.extraRepos ?? [],
-    asked.maxExtraRepos,
-  )
+  const repos = askedRepos(asked, task)
   const { environmentId, model } = asked
   if (environmentId !== undefined && !ENVIRONMENT_ID.test(environmentId))
     throw new StartRefusal("environment_id is an id from list_environments.")
