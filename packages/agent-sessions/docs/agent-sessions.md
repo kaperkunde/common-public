@@ -228,7 +228,7 @@ operation). In short:
 
 | Method                               | Params                                                                                | Result                                                                                                                             |
 | ------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `_gg.pcp/sessions/get`               | `session_id`                                                                          | `{session}`: the session's record, its usage limit (`limited`), usage, and the prompt it waits on                                  |
+| `_gg.pcp/sessions/get`               | `session_id`                                                                          | `{session}`: the session's record, its usage limit (`limited`: `{until, reason, wakes_at?}`), usage, and the prompt it waits on    |
 | `_gg.pcp/sessions/status`            | `session_id`, `events`, `cursor?`, `messages`                                         | `{session, state, recent, next_cursor, messages, last_text_at, last_event_at, last_compaction, context, usage, pending_*}`         |
 | `_gg.pcp/sessions/answer_permission` | `session_id`, `request_id`, `decision`, `expected_input?`, `message?`                 | `{sent, decision, tool}`                                                                                                           |
 | `_gg.pcp/sessions/answer_question`   | `session_id`, `request_id`, `answers[]`, `decline?`                                   | `{sent, declined, answers[]}`                                                                                                      |
@@ -355,6 +355,31 @@ that.
 
 `recent` never holds thinking, tool inputs or tool results; `messages` are
 the session's own texts, newest first.
+
+### 5.1 Going on after a usage limit
+
+`limited` in `get_session` is set while a usage limit stops a session:
+`until` is the reset, and `wakes_at` the earliest time at which the provider
+makes the session go on by itself. `wakes_at` is `null` (or missing, from a
+provider on an older version) when it does not, or does not say; then
+somebody has to send the session a message after the reset.
+
+Waking is optional. A provider that does it follows these rules, which
+`createWaker` has ready-made:
+
+- It waits until the reset has passed, and a minute more. A reset that the
+  stop did not tell is looked up in the plan; while it is not known, nothing
+  is sent.
+- One session at a time, the one that stopped first before the others, with
+  five minutes between two.
+- Not while a window of the plan is used for 90% or more: it then waits for
+  that window's reset. Nor while the plan cannot be read.
+- At most once per session and reset, also over a restart: what was sent, or
+  may have been, is not sent again.
+- Right before it sends, it looks whether the session is still stopped. One
+  that somebody went on with, interrupted or closed gets nothing.
+- A session is left alone once its time is a day past.
+- The owner can turn it off.
 
 ## 6. Rules
 

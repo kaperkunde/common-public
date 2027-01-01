@@ -7,6 +7,7 @@ import { OPERATIONS } from "../capabilities"
 import { coreOf } from "../conformance/contract"
 import { fakeHarness } from "../conformance/fake"
 import { BackendFailure, NotFound, SignedOut, Unsupported } from "../errors"
+import type { SessionLimit } from "../types"
 import {
   callSessionTool,
   createSessionsMcpServer,
@@ -35,6 +36,36 @@ describe("sessionTools", () => {
       outputSchema: () => t.outputSchema(),
     }))
     expect(catalogueProblems(tools)).toEqual([])
+  })
+
+  it("says when a limited session is woken, or null", async () => {
+    const h = fakeHarness()
+    const id = h.addSession()
+    const limited = async (limit: SessionLimit) => {
+      const tools = sessionTools({
+        ...h.backend,
+        async get(session) {
+          const got = await h.backend.get(session)
+          return { ...got, session: { ...got.session, limited: limit } }
+        },
+      })
+      const args = { session_id: id }
+      const { session } = (await callSessionTool(tools, "get_session", args))
+        .structuredContent as { session: { limited: unknown } }
+      return session.limited
+    }
+    const until = "2030-01-01T10:00:00.000Z"
+    const wakes_at = "2030-01-01T10:01:00.000Z"
+    expect(await limited({ until, reason: "Limit", wakes_at })).toEqual({
+      until,
+      reason: "Limit",
+      wakes_at,
+    })
+    expect(await limited({ until, reason: "Limit" })).toEqual({
+      until,
+      reason: "Limit",
+      wakes_at: null,
+    })
   })
 
   it("offers priority, model and connectors only with their capability", () => {
