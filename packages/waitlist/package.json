@@ -43,7 +43,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
-    "@kaperkunde/mail": ">=0.5.1",
+    "@kaperkunde/mail": ">=0.6.0",
     "@kaperkunde/tokens": ">=0.9.1",
     "react": "^19.3.1"
   },
